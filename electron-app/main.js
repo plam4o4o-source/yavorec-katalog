@@ -2697,7 +2697,7 @@ require('./handlers/stats')(ipcMain, { getDb: () => db, run, yearOf, value, dnev
 
 // Полетата и обвивката {library, place, generated, items} трябва да съвпадат ТОЧНО с
 // формàта, който `inventar-biblioteka.html` и страницата page-katalog.html на сайта вече
-// очакват (кратки ключове inv/a/t/s/c/p/y/v/l/u/g/o/k/n/cv/av/d/i) — сайтът чете това по
+// очакват (кратки ключове inv/a/t/s/c/p/y/v/l/u/g/o/k/n/cv/av/d/i, от v2.4.89 и vol/pg) — сайтът чете това по
 // живо от GitHub и не знае нищо за схемата на Electron версията.
 /* opacMap: вътрешна стойност → публичен надпис от номенклатурите (opac_label).
    Навън не трябва да се вижда вътрешният жаргон — затова отделът и езикът минават
@@ -2743,8 +2743,21 @@ function publicBookFields(b, opacMap) {
        за него — тоест „празен ISBN за всяка книга“. Излиза нормализиран —
        само цифри и X — както го търси четецът на баркодове; книга без ISBN
        носи празен низ, както всички останали текстови ключове. */
-    i: publicIsbn(b.isbn)
+    i: publicIsbn(b.isbn),
+    /* vol = том / част, pg = страници (v2.4.89). И двете се попълват в картата
+       на книгата („Том / част“, „Страници“), но товарът не ги теглеше — тоест
+       многотомно издание излизаше на сайта като едно заглавие без номер на тома,
+       а читателят не можеше да разбере кой том има на рафта. Излизат САМО когато
+       са попълнени: повечето книги нямат том, а празен ключ на всеки от 15 000
+       реда е излишни ~250 КБ, които всеки посетител тегли. Страницата приема
+       липсващ ключ за празен; стара страница новите ключове просто подминава. */
+    ...publicText('vol', b.volume),
+    ...publicText('pg', b.pages)
   };
+}
+function publicText(key, v) {
+  const t = String(v == null ? '' : v).trim();
+  return t ? { [key]: t } : {};
 }
 function publicIsbn(v) {
   return String(v || '').toUpperCase().replace(/[^0-9X]/g, '');
@@ -2754,7 +2767,7 @@ function buildCatalogPayload() {
      handlers/catalog.js: документ с непознат статус не се публикува навън. */
   /* v2.4.31 (производителност): BOOK_SELECT тегли `b.*` (38 колони, 20 МБ при
      15 000 книги) и брои отворените заемания с корелирана подзаявка на ред;
-     каталогът ползва 18 полета (publicBookFields) и „налична“ — един агрегат по
+     каталогът ползва 18 полета (publicBookFields; от v2.4.89 — 20) и „налична“ — един агрегат по
      idx_loans_open върши същото. Измерено: 547 ms → ~150 ms на запис на каталога,
      който се пуска след всяка промяна във фонда и на всеки 5 минути. */
   /* „НАЛИЧНА“ ИЗВАЖДА И ЗАДЕЛЕНОТО, И ИЗПРАТЕНОТО ПО МЗС (v2.4.69, кръг 44, К4 и К8).
@@ -2777,7 +2790,7 @@ function buildCatalogPayload() {
   const books = db.prepare(`
     SELECT b.inv_number, b.author, b.title, b.subtitle, b.city, b.publisher, b.year, b.language,
            b.udk, b.call_number, b.author_mark, b.department, b.keywords, b.annotation, b.cover_url, b.status, b.register_date,
-           b.isbn,
+           b.isbn, b.volume, b.pages,
            c.name AS category_name,
            COALESCE(i.quantity, 0) - COALESCE(o.n, 0) - COALESCE(hz.n, 0) - COALESCE(mz.n, 0) AS available
     FROM books b

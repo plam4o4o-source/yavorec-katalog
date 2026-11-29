@@ -11,6 +11,42 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.89
+
+**BG:** **Томът и страниците — и в онлайн каталога.** Версията на базата не се вдига; нищо в
+данните не се променя.
+
+- **`katalog.json` носи тома и страниците.** Полетата „Том / част“ и „Страници“ от картата на
+  книгата излизат като ключове `vol` и `pg` — само когато са попълнени, без излишни интервали.
+  Дотук генераторът изобщо не ги теглеше от базата.
+- **На страницата на сайта всеки том е отделен запис.** „Събрани съчинения, т. 2“ стои отделно от
+  „т. 1“ и има своя наличност — дотук всички томове на едно заглавие се сливаха в един запис и
+  читателят не виждаше дали точно нужният му том е на рафта. Томът стои след заглавието (в
+  списъка, в картата, на рафтовете, на корицата без снимка), а картата на записа има редове „Том /
+  част“ и „Страници“. Число се показва като „т. 2“ и „320 с.“; всичко друго („ч. 3“, „XII, 288“) —
+  както е вписано. Стар `katalog.json` без новите ключове се показва както досега; стара страница
+  новите ключове просто подминава.
+- **За да се види на сайта**, `site/page-katalog.html` трябва да се постави наново в Page Editor —
+  `katalog.json` носи полетата веднага. Наръчникът, 8.6 — бележка.
+
+**Проверено:** `npm run test:all` минава (проверка на типовете + тестовете в UTC и в
+Europe/Sofia + страницата на каталога при 15 000 екземпляра); `node --test` — **2568 теста, 0
+неуспешни** (преди: 2566). Нов тест `test/katalog-tom-v2489.test.js`: истинският `main.js` пише
+`vol`/`pg` само за попълнените (и без интервали), а страницата в jsdom показва всеки том като
+отделен запис със своя наличност и картата — тома и страниците.
+
+**EN:** **Volume and pages — in the online catalogue too.** The database version is not raised;
+nothing in the data changes.
+
+- **`katalog.json` carries the volume and pages** as `vol` and `pg`, only when filled in and
+  trimmed. The generator did not read them from the database before.
+- **On the website every volume is its own record** with its own availability ("Collected works,
+  vol. 2" is separate from vol. 1). The volume follows the title everywhere; the record card shows
+  "Volume / part" and "Pages". Older catalogue files and older pages keep working.
+- **To see it on the website**, paste `site/page-katalog.html` into the Page Editor again.
+
+**Verified:** `npm run test:all` passes; `node --test` — **2568 tests, 0 failed** (was 2566).
+
 ## v2.4.88
 
 **BG:** **По-бързи големи таблици, естествена подредба, по-малък инсталатор.** Версията на базата
