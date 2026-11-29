@@ -566,9 +566,17 @@ function tileFilter(t){
   return f;
 }
 
+/* Томът е част от ключа (v2.4.89): „том 1“ и „том 2“ на едно заглавие са
+   отделни книги с отделна наличност — читателят търси точно определения том. */
 function groupKey(i){
-  return String(i.t||'').trim().toLowerCase()+'|'+String(i.a||'').trim().toLowerCase();
+  return String(i.t||'').trim().toLowerCase()+'|'+String(i.a||'').trim().toLowerCase()+'|'+String(i.vol||'').trim().toLowerCase();
 }
+/* „2“ → „т. 2“; „ч. 1“, „Том II“ и подобни остават както са вписани. */
+function volLabel(v){v=String(v||'').trim();return /^\d+$/.test(v)?'т. '+v:v;}
+/* „320“ → „320 с.“; „XII, 320“ и подобни остават както са вписани. */
+function pgLabel(v){v=String(v||'').trim();return /^\d+$/.test(v)?v+' с.':v;}
+/* Заглавие с тома след него — за реда, картата и рафта. */
+function titleVol(g,f){return f(g.t)+(g.vol?', '+esc(volLabel(g.vol)):'');}
 /* Групиране — веднъж, от setupDynamic(). */
 function buildGroups(){
   G=[];BYINV={};
@@ -580,6 +588,7 @@ function buildGroups(){
     if(!g){
       g={t:i.t||'',a:i.a||'',s:i.s||'',c:i.c||'',p:i.p||'',y:i.y||'',v:i.v||'',l:i.l||'',
          u:i.u||'',g:i.g||'',o:i.o||'',k:i.k||'',n:i.n||'',cv:i.cv||'',d:i.d||'',
+         vol:i.vol||'',pg:i.pg||'',
          cp:[],na:0,id:G.length,os:{},vs:{},_avPick:0};
       g.cls=clsOf(g.u);
       map[k]=g;G.push(g);
@@ -596,6 +605,7 @@ function buildGroups(){
     if(i.av&&!g._avPick){g._avPick=1;g.g=i.g||'';g.o=i.o||'';}
     if(i.d&&i.d>g.d)g.d=i.d;             /* групата е „нова“ по най-скорошния екземпляр */
     if(!g.cv&&i.cv)g.cv=i.cv;
+    if(!g.pg&&i.pg)g.pg=i.pg;
     BYINV[String(i.inv)]=g;
   }
   /* Търсещият низ се сглобява веднъж на група — с анотацията, града и
@@ -646,7 +656,7 @@ function cover(g,size,dot){
   var img=g.cv?'<img class="kat-cv-img" src="'+esc(g.cv)+'" alt="" loading="lazy" '+
     'onerror="this.style.display=\'none\'" onload="if(this.naturalWidth<2)this.style.display=\'none\'">':'';
   return '<div class="kat-cv kat-cv-'+size+' kat-c'+g.cls+'" aria-hidden="true">'+
-    '<div class="kat-cv-in"><div class="kat-cv-t">'+esc(g.t)+'</div><div class="kat-cv-a">'+esc(g.a)+'</div></div>'+
+    '<div class="kat-cv-in"><div class="kat-cv-t">'+titleVol(g,esc)+'</div><div class="kat-cv-a">'+esc(g.a)+'</div></div>'+
     img+(dot?'<span class="kat-cv-dot '+(g.na?'kat-y':'')+'"></span>':'')+'</div>';
 }
 function avChip(g){
@@ -792,7 +802,7 @@ function setupDynamic(){
 function rackHtml(list){
   return list.map(function(g){
     return '<button type="button" class="kat-bk" data-gid="'+g.id+'">'+cover(g,'m',true)+
-      '<div class="kat-bk-t">'+esc(g.t)+'</div>'+
+      '<div class="kat-bk-t">'+titleVol(g,esc)+'</div>'+
       '<div class="kat-bk-a">'+esc(g.a)+(g.y?' · '+esc(g.y):'')+'</div></button>';
   }).join('');
 }
@@ -988,7 +998,7 @@ function page(){
     h+='<button type="button" class="kat-row" data-gid="'+g.id+'">'+
       cover(g,'s',false)+
       '<span>'+
-        '<span class="kat-row-t" style="display:block">'+hl(g.t)+'</span>'+
+        '<span class="kat-row-t" style="display:block">'+titleVol(g,hl)+'</span>'+
         (g.a||g.s?'<span class="kat-row-a" style="display:block">'+hl(g.a)+(g.s?' — '+hl(g.s):'')+'</span>':'')+
         (pub?'<span class="kat-row-p" style="display:block">'+hl(pub)+(g.l&&g.l!=='български'?' · '+esc(g.l):'')+'</span>':'')+
         '<span class="kat-row-tags">'+tags+'</span>'+
@@ -1024,6 +1034,8 @@ function openRecord(gid,fromLink){
   var kv='';
   function row(dt,dd){if(dd)kv+='<dt>'+dt+'</dt><dd>'+dd+'</dd>';}
   row('Вид',esc(g.v));
+  row('Том / част',esc(volLabel(g.vol)));
+  row('Страници',esc(pgLabel(g.pg)));
   row('Език',esc(g.l));
   row('УДК',esc(g.u));
   row('Сигнатура',g.g?'<b class="kat-sig">'+esc(g.g)+'</b> <span style="color:var(--kat-ink3);font-size:.8rem">— по нея се намира на рафта</span>':'');
@@ -1043,7 +1055,7 @@ function openRecord(gid,fromLink){
     '<div class="kat-dr-hd">'+
       (g.cv?'<button type="button" class="kat-cv-zoom" data-zoom="'+esc(g.cv)+'" aria-label="Виж корицата в едър план">'+cover(g,'l',false)+'</button>':cover(g,'l',false))+
       '<div><div class="kat-eyebrow">'+esc(CLS[g.cls])+'</div>'+
-      '<h2>'+esc(g.t)+'</h2>'+
+      '<h2>'+titleVol(g,esc)+'</h2>'+
       (g.s?'<div class="kat-dr-s">'+esc(g.s)+'</div>':'')+
       (g.a?'<div class="kat-dr-a">'+esc(g.a)+'</div>':'')+
       ([g.c,g.p,g.y].filter(Boolean).length?'<div class="kat-dr-p">'+esc([g.c,g.p,g.y].filter(Boolean).join(', '))+'</div>':'')+
@@ -1063,7 +1075,7 @@ function openRecord(gid,fromLink){
       (g.na?'':'<div class="kat-note">Всички екземпляри са заети в момента. Обикновено се връщат до 30 дни — обадете се в библиотеката или заповядайте, за да ви я запазим.</div>')+
       (same.length?'<div class="kat-dr-h4">'+(same[0].a===g.a?'Още от същия автор':'Още от същия раздел')+'</div>'+
         '<div class="kat-also">'+same.map(function(x){
-          return '<button type="button" data-gid="'+x.id+'" title="'+esc(x.t)+'">'+cover(x,'s',true)+'</button>';
+          return '<button type="button" data-gid="'+x.id+'" title="'+titleVol(x,esc)+'">'+cover(x,'s',true)+'</button>';
         }).join('')+'</div>':'')+
     '</div>';
 
