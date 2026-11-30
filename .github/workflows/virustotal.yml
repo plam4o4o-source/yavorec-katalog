@@ -7,6 +7,10 @@ on:
         description: 'Ask VirusTotal to analyse the already-known file again (fresh verdicts from every engine)'
         type: boolean
         default: false
+      tag:
+        description: 'Release tag to scan (empty = the latest release). An older release lets you compare: is a detection new in this build, or does the engine now flag the old one too?'
+        type: string
+        default: ''
 
   # NOT "release: published". Releasing creates the release BEFORE
   # electron-builder uploads the files into it: measured across three releases,
@@ -36,11 +40,21 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          WANTED_TAG: ${{ inputs.tag }}
         run: |
-          TAG=$(gh release view \
-            --repo "$GITHUB_REPOSITORY" \
-            --json tagName \
-            --jq '.tagName')
+          # An explicit tag (workflow_dispatch) is checked to exist; otherwise the
+          # latest release, as before.
+          if [ -n "$WANTED_TAG" ]; then
+            TAG=$(gh release view "$WANTED_TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --json tagName \
+              --jq '.tagName')
+          else
+            TAG=$(gh release view \
+              --repo "$GITHUB_REPOSITORY" \
+              --json tagName \
+              --jq '.tagName')
+          fi
 
           if [ -z "$TAG" ]; then
             echo "ERROR: No release found."
@@ -344,8 +358,10 @@ jobs:
       # read the release first and showed "scan in progress" until its next
       # scheduled run, hours later. Same secret and same event as there; without
       # the secret this is a no-op, and a failure here never fails the scan.
+      # Only for the latest release: a re-scan of an older tag (workflow_dispatch
+      # with `tag`) must not make invlib.com treat that old version as current.
       - name: Notify invlib.com that the scan result is in
-        if: success()
+        if: success() && inputs.tag == ''
         continue-on-error: true
         env:
           DISPATCH_TOKEN: ${{ secrets.SITE_INVENTAR_DISPATCH_TOKEN }}
