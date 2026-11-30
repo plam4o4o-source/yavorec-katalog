@@ -25,7 +25,7 @@ for full detail.
 - Потокът за VirusTotal вече може да сканира и избрано по-старо издание (`tag`) — точно така беше
   направено сравнението с v2.4.87.
 
-**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни**.
+**Проверено:** `npm run test:all` минава; `node --test` — **2568 теста, 0 неуспешни**.
 
 **EN:** **A smaller installer again (Bulgarian and English Chromium locales only).** v2.4.90 restored
 all locales because Kaspersky flagged the installer; Kaspersky however also flags v2.4.90 and, on a
@@ -33,7 +33,7 @@ re-analysis on 30 Nov 2026, the old v2.4.87 that was clean on 21 Oct — so the 
 new Kaspersky heuristic, not from the package. The `bg`/`en-US` restriction is back (~103 → ~95 MB).
 The VirusTotal workflow can now scan a chosen older release (`tag`).
 
-**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed**.
+**Verified:** `npm run test:all` passes; `node --test` — **2568 tests, 0 failed**.
 
 ## v2.4.90
 
