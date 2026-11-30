@@ -109,15 +109,15 @@ test('Т7 — аналитично описание: „част 2“ преди
 });
 
 /* ---------------- Т3 ---------------- */
-/* v2.4.90: езиците на Chromium са ВЪРНАТИ всички. С `electronLanguages: ['bg','en-US']`
-   (v2.4.88–v2.4.89) Kaspersky маркираше инсталатора като
-   `not-a-virus:HEUR:NetTool.Win32.TryCloud.gen` (1 от 65 в VirusTotal), а v2.4.87 със
-   същите зависимости и всички езици беше чист. 18 MB по-малък файл не си струват
-   предупреждение на антивирусна при всяко изтегляне — затова ограничението не бива
-   да се връща, без да се провери в VirusTotal. */
-test('Т3 — инсталаторът: всички езици на Chromium; без изходния код на SQLite и без неизползваното от zxing-wasm', () => {
+/* Езиците на Chromium: само bg и en-US (v2.4.88; върнати всички във v2.4.90; пак
+   само двата от v2.4.91). Във v2.4.90 ограничението беше махнато, защото Kaspersky
+   маркираше инсталатора (`not-a-virus:HEUR:NetTool.Win32.TryCloud.gen`) — но той
+   маркира и v2.4.90 с всички езици, и при повторен анализ на 30.11.2026 и стария
+   v2.4.87, който на 21.10 беше чист. Тоест откритието е от ново правило на
+   Kaspersky, не от пакета, а езиците само правят инсталатора по-голям. */
+test('Т3 — инсталаторът: само bg и en-US; без изходния код на SQLite и без неизползваното от zxing-wasm', () => {
   const b = JSON.parse(read(APP, 'package.json')).build;
-  assert.equal(b.electronLanguages, undefined, 'ограничението на езиците (v2.4.88) задейства Kaspersky — виж бележката');
+  assert.deepEqual(b.electronLanguages, ['bg', 'en-US']);
   for (const p of [
     '!node_modules/better-sqlite3/{deps,src}${/*}',
     '!node_modules/zxing-wasm/dist/{full,writer,es,miniprogram}${/*}',
