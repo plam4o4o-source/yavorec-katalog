@@ -11,6 +11,31 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.90
+
+**BG:** **Всички езици на Chromium — обратно в инсталатора.** Версията на базата не се вдига; нищо в
+програмата и данните не се променя.
+
+- От v2.4.88 инсталаторът носеше само българските и английските езикови файлове на Chromium.
+  Оттогава **Kaspersky** го маркира в VirusTotal като `not-a-virus:HEUR:NetTool.Win32.TryCloud.gen`
+  (1 от 65; евристика от категорията „не е вирус“), докато v2.4.87 със същите зависимости и всички
+  езици беше чист. Ограничението на езиците се маха: инсталаторът отново е около 113 MB, но не бива
+  да тревожи антивирусна при изтегляне. Изключването на изходния код на SQLite и на неизползваните
+  части на четеца за баркодове остава.
+- Отчетът на VirusTotal в изданието казва и коя програма е маркирала файла, и с какво име (от
+  v2.4.89) — така резултатът на тази версия се вижда направо в описанието ѝ.
+
+**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни**.
+`test/obnovyavane-v2488.test.js` вече пази, че ограничението на езиците не се връща незабелязано.
+
+**EN:** **All Chromium locales are back in the installer.** Since v2.4.88 the installer shipped only
+the Bulgarian and English locale files, and Kaspersky flagged it on VirusTotal as
+`not-a-virus:HEUR:NetTool.Win32.TryCloud.gen` (1 of 65, a "not-a-virus" heuristic), while v2.4.87 with
+the same dependencies and all locales was clean. The locale restriction is removed (the installer is
+~113 MB again); excluding the SQLite sources and unused barcode-reader parts stays.
+
+**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed**.
+
 ## v2.4.89
 
 **BG:** **Томът и страниците — и в онлайн каталога.** Версията на базата не се вдига; нищо в
