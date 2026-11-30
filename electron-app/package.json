@@ -1,6 +1,6 @@
 {
   "name": "inventar-desktop",
-  "version": "2.4.89",
+  "version": "2.4.90",
   "description": "Библиотечна система „InvLib“ — Windows десктоп приложение (Electron + SQLite)",
   "main": "main.js",
   "author": {
@@ -51,10 +51,6 @@
     "asar": true,
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*"
-    ],
-    "electronLanguages": [
-      "bg",
-      "en-US"
     ],
     "files": [
       "main.js",
