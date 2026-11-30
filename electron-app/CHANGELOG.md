@@ -25,7 +25,7 @@ for full detail.
 - Отчетът на VirusTotal в изданието казва и коя програма е маркирала файла, и с какво име (от
   v2.4.89) — така резултатът на тази версия се вижда направо в описанието ѝ.
 
-**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни**.
+**Проверено:** `npm run test:all` минава; `node --test` — **2568 теста, 0 неуспешни**.
 `test/obnovyavane-v2488.test.js` вече пази, че ограничението на езиците не се връща незабелязано.
 
 **EN:** **All Chromium locales are back in the installer.** Since v2.4.88 the installer shipped only
@@ -34,7 +34,7 @@ the Bulgarian and English locale files, and Kaspersky flagged it on VirusTotal a
 the same dependencies and all locales was clean. The locale restriction is removed (the installer is
 ~113 MB again); excluding the SQLite sources and unused barcode-reader parts stays.
 
-**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed**.
+**Verified:** `npm run test:all` passes; `node --test` — **2568 tests, 0 failed**.
 
 ## v2.4.89
 
