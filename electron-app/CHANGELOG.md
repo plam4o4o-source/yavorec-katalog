@@ -11,6 +11,30 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.91
+
+**BG:** **Инсталаторът — пак по-малък (само българските и английските езици на Chromium).** Версията
+на базата не се вдига; нищо в програмата и данните не се променя.
+
+- Във v2.4.90 всички езици бяха върнати, защото Kaspersky маркираше инсталатора в VirusTotal
+  (`not-a-virus:HEUR:NetTool.Win32.TryCloud.gen`, 1 от 65). Проверката показа, че причината не е в
+  пакета: Kaspersky маркира и v2.4.90 с всички езици, а при повторен анализ на 30.11.2026 — и стария
+  **v2.4.87**, който на 21.10 беше чист. Тоест откритието идва от ново евристично правило на
+  Kaspersky (категория „не е вирус“), а сигналът за лъжлива тревога се подава до Kaspersky.
+- Затова ограничението до `bg` и `en-US` се връща: инсталаторът пада от около 103 на около 95 MB.
+- Потокът за VirusTotal вече може да сканира и избрано по-старо издание (`tag`) — точно така беше
+  направено сравнението с v2.4.87.
+
+**Проверено:** `npm run test:all` минава; `node --test` — **2568 теста, 0 неуспешни**.
+
+**EN:** **A smaller installer again (Bulgarian and English Chromium locales only).** v2.4.90 restored
+all locales because Kaspersky flagged the installer; Kaspersky however also flags v2.4.90 and, on a
+re-analysis on 30 Nov 2026, the old v2.4.87 that was clean on 21 Oct — so the detection comes from a
+new Kaspersky heuristic, not from the package. The `bg`/`en-US` restriction is back (~103 → ~95 MB).
+The VirusTotal workflow can now scan a chosen older release (`tag`).
+
+**Verified:** `npm run test:all` passes; `node --test` — **2568 tests, 0 failed**.
+
 ## v2.4.90
 
 **BG:** **Всички езици на Chromium — обратно в инсталатора.** Версията на базата не се вдига; нищо в
