@@ -136,11 +136,18 @@ const MAX_XLSX_FILE_SIZE = 60 * 1024 * 1024; // суров .xlsx файл — р
 const MAX_DELIMITED_FILE_SIZE = 60 * 1024 * 1024;
 const MAX_XLSX_ENTRIES = 2000; // вътрешни части в архива (истински .xlsx има под 20–30)
 const MAX_XLSX_ENTRY_UNCOMPRESSED = 150 * 1024 * 1024; // разопакован размер на ЕДНА вътрешна част
+/* v2.4.92: таванът беше само НА ЧАСТ, а частите могат да са 2 000 и да сочат едни и
+   същи данни — архив от 103 КБ с 21 записа заемаше 2,3 ГБ памет. Общ таван за
+   всичко разопаковано и отказ на два записа към едно и също място. */
+const MAX_XLSX_TOTAL_UNCOMPRESSED = 300 * 1024 * 1024;
+const MAX_XLSX_COLUMNS = 16384;   // XFD — последната колона, която Excel познава
 function unzipEntries(buf) {
   if (buf.length > MAX_XLSX_FILE_SIZE) {
     throw new Error('Файлът е твърде голям за внасяне (над ' + Math.round(MAX_XLSX_FILE_SIZE / 1024 / 1024) + ' MB).');
   }
   const out = {};
+  let total = 0;
+  const seenOffsets = new Set();
   // Краят на централната директория (EOCD) носи къде започва тя.
   let eocd = -1;
   for (let i = buf.length - 22; i >= 0 && i > buf.length - 66000; i--) {
@@ -167,11 +174,16 @@ function unzipEntries(buf) {
     const dataStart = localOff + 30 + lNameLen + lExtraLen;
     const raw = buf.slice(dataStart, dataStart + compSize);
     if (name.endsWith('.xml') || name.endsWith('.rels')) {
+      if (seenOffsets.has(localOff)) throw new Error('Повреден XLSX архив: две вътрешни части сочат едни и същи данни.');
+      seenOffsets.add(localOff);
       try {
         out[name] = method === 0 ? raw : zlib.inflateRawSync(raw, { maxOutputLength: MAX_XLSX_ENTRY_UNCOMPRESSED });
       } catch (err) {
         throw new Error('Част от XLSX архива не може да бъде разопакована (повреден файл или неочаквано голям размер).');
       }
+      total += out[name].length;
+      if (total > MAX_XLSX_TOTAL_UNCOMPRESSED) throw new Error('XLSX архивът е твърде голям след разопаковане (над '
+        + Math.round(MAX_XLSX_TOTAL_UNCOMPRESSED / 1024 / 1024) + ' MB) — повреден файл или не е таблица.');
     }
     p += 46 + nameLen + extraLen + commentLen;
   }
@@ -181,6 +193,30 @@ const xmlUnescape = (s) => String(s)
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
   .replace(/&apos;/g, "'").replace(/&#(\d+);/g, (m, d) => String.fromCharCode(+d))
   .replace(/&amp;/g, '&');
+/* Съдържанието на всеки <име …>…</име> в `xml` — с indexOf, ЛИНЕЙНО (v2.4.92).
+   Дотук това се правеше с /<t[^>]*>([\s\S]*?)<\/t>/g: при отварящи тагове без
+   затварящ всеки от тях претърсва текста докрай — 40 000 такива са 2 секунди,
+   милион (10 КБ компресирани) — половин час замръзнал прозорец. Тук липсващият
+   затварящ таг просто спира търсенето. */
+function tagInner(xml, name) {
+  const out = [];
+  const open = '<' + name, close = '</' + name + '>';
+  let pos = 0;
+  for (;;) {
+    const s = xml.indexOf(open, pos);
+    if (s < 0) break;
+    const after = xml[s + open.length];
+    if (after !== '>' && after !== ' ' && after !== '/' && after !== '\t' && after !== '\n' && after !== '\r') { pos = s + open.length; continue; }
+    const gt = xml.indexOf('>', s);
+    if (gt < 0) break;
+    if (xml[gt - 1] === '/') { pos = gt + 1; continue; }   // <t/> — празно
+    const e = xml.indexOf(close, gt);
+    if (e < 0) break;
+    out.push(xml.slice(gt + 1, e));
+    pos = e + close.length;
+  }
+  return out;
+}
 function colToIndex(ref) {
   const m = String(ref).match(/^([A-Z]+)/);
   if (!m) return 0;
@@ -196,8 +232,7 @@ function parseXlsx(buf) {
   if (ssFile) {
     const xml = ssFile.toString('utf8');
     for (const si of xml.split('<si>').slice(1)) {
-      const parts = [...si.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(m => xmlUnescape(m[1]));
-      shared.push(parts.join(''));
+      shared.push(tagInner(si, 't').map(xmlUnescape).join(''));
     }
   }
   const sheetName = Object.keys(files).find(f => /^xl\/worksheets\/sheet1\.xml$/.test(f))
@@ -207,19 +242,36 @@ function parseXlsx(buf) {
   const rows = [];
   for (const rowXml of sheet.split(/<row[\s>]/).slice(1)) {
     const cells = [];
-    for (const m of rowXml.matchAll(/<c\s([^>]*)>([\s\S]*?)<\/c>|<c\s([^>]*)\/>/g)) {
-      const attrs = m[1] || m[3] || '';
-      const inner = m[2] || '';
+    /* Клетките — с indexOf, линейно (виж tagInner). Самозатварящата се клетка
+       (<c r="A1"/>) вече не поглъща следващата: старият израз я четеше като
+       отваряща и стигаше до </c> на съседната. */
+    let pos = 0;
+    for (;;) {
+      const s = rowXml.indexOf('<c', pos);
+      if (s < 0) break;
+      if (!/\s/.test(rowXml[s + 2] || '')) { pos = s + 2; continue; }   // <col>, <c> без атрибути и др.
+      const gt = rowXml.indexOf('>', s);
+      if (gt < 0) break;
+      let attrs = rowXml.slice(s + 2, gt), inner = '';
+      if (attrs.endsWith('/')) { attrs = attrs.slice(0, -1); pos = gt + 1; }
+      else {
+        const e = rowXml.indexOf('</c>', gt);
+        if (e < 0) break;
+        inner = rowXml.slice(gt + 1, e); pos = e + 4;
+      }
       const ref = (attrs.match(/r="([A-Z]+\d+)"/) || [])[1] || '';
       const type = (attrs.match(/t="(\w+)"/) || [])[1] || 'n';
       let val = '';
       if (type === 'inlineStr') {
-        val = [...inner.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => xmlUnescape(x[1])).join('');
+        val = tagInner(inner, 't').map(xmlUnescape).join('');
       } else {
         const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
         if (v != null) val = type === 's' ? (shared[+v] ?? '') : xmlUnescape(v);
       }
       const idx = ref ? colToIndex(ref) : cells.length;
+      /* „ZZZZZ1“ е колона № 12 356 630: редът се допълваше с толкова празни
+         клетки — 260 МБ на ред (v2.4.92). Excel стига до XFD. */
+      if (idx >= MAX_XLSX_COLUMNS) throw new Error('XLSX файлът сочи колона отвъд последната възможна (' + ref + ') — повреден файл.');
       while (cells.length < idx) cells.push('');
       cells[idx] = val;
     }
@@ -372,7 +424,7 @@ function headerCurrency(header) {
 
 module.exports = {
   readTable, guessMapping, HEADER_MAP, splitCurrency, headerCurrency, decodeBuffer, parseDelimited, parseXlsx,
-  hasUnterminatedQuote, rowColumnCountWarning, MAX_DELIMITED_FILE_SIZE,
+  hasUnterminatedQuote, rowColumnCountWarning, MAX_DELIMITED_FILE_SIZE, tagInner,
   /* unzipEntries се ползва и от handlers/author-mark.js: .docx и .odt са същият
      ZIP контейнер като .xlsx, а тук той вече е с таваните срещу „zip bomb“. */
   unzipEntries

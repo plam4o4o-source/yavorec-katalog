@@ -11,6 +11,67 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.92
+
+**BG:** **Проверка на защитите.** Програмата беше пусната в истински Electron 43 с истинския
+`main.js` и от екранния слой беше опитано онова, което би опитал чужд код, попаднал там. Отделно
+бяха прегледани всички 3 400 вмъквания на стойности в HTML и обработчиците в главния процес.
+Версията на базата не се вдига; нищо в данните не се променя.
+
+- **Екранният слой не чете файлове от компютъра.** Страницата е `file://`, а там правилото
+  „само от себе си“ значи всеки локален файл: `fetch('file:///…')`, XMLHttpRequest и `<iframe>`
+  четяха произволен файл (проверено в истински Electron). Сега са забранени (`connect-src`,
+  `frame-src`, `worker-src`, `media-src` са `'none'`) — програмата не ползва нито едно от тях.
+- **Разрешенията се отказват.** Electron по подразбиране одобрява камера, микрофон, местоположение,
+  известия, USB. Сега — всичко отказано освен копирането в клипборда (бутоните „Копирай“).
+- **Пясъчникът е изричен** и за двата прозореца; аварийният прозорец за възстановяване получи
+  правила за съдържанието и забрана за навигация (нямаше).
+- **Electron 43.2.0 → 43.9.0** (известни уязвимости в 43.0–43.8) и `js-yaml` 4.3.2. Зависимостите на
+  самата програма са без известни уязвимости (`npm audit --omit=dev`: 0).
+- **Две неекранирани вмъквания.** Годината в „Аналитично описание“ (свободен текст) влизаше в
+  страницата като HTML, щом се избере във филтъра; датата от кеширан `katalog.json` — в публичната
+  страница, когато живите източници не отговарят. И двете са затворени; функцията за дати `bg()`
+  вече екранира резултата си.
+- **Тайните не излизат.** Ключът за онлайн достъпа, кодът за активиране и хешовете на ПИН-овете на
+  читателите излизаха в чист вид в „Пълен износ“; ключът се подаваше и към екрана. Вече не.
+- **Защитата на ЕГН не се „изключва“ тихо.** Ако солта и проверителят бъдат изтрити от базата, докато
+  в нея има криптирани стойности, новите ЕГН се записваха в чист текст, а „Задай парола“ криптираше
+  повторно вече криптираното (и го правеше невъзстановимо). Сега програмата отказва и казва защо.
+- **Мостът за онлайн достъп.** Смяна на адреса с друг сървър иска и неговия ключ — записаният ключ
+  (и снимката с читателите) не тръгват към нов адрес.
+- **Скриптът за изключенията в антивирусната** не приема път с типографска единична кавичка
+  (PowerShell я чете като край на низа — а файлът се пуска като администратор) и корен на диск.
+- **Внос от Excel и търсене по ISBN.** Повреден `.xlsx` можеше да замрази програмата за минути или
+  да заеме гигабайти памет (колона „ZZZZZ1“, тагове без затварящ, два записа към едни и същи данни);
+  отговор от интернет се четеше без таван. Разборът вече е линеен и с тавани.
+
+**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни** (преди: 2568).
+Нов тест `test/zashtiti-v2492.test.js` (16 проверки); тестовете за двете вмъквания падат без
+поправката. В истински Electron след поправките: четенето на файл с fetch/XHR/iframe — отказано;
+`eval` — отказан; нищо не излиза към интернет (fetch, изображение, WebSocket, скрипт, iframe);
+`window.open` и навигацията — отказани; копирането в клипборда работи; програмата се зарежда.
+
+**Известно и неотстранено (иска решение):** публикуването на каталога пуска `git` в папка, чието
+място идва от базата и чиято настройка се приема на доверие; няма вход с парола за служителите;
+обновяванията не се проверяват с цифров подпис (инсталаторът е неподписан).
+
+**EN:** **A review of the program's defences.** The app was run in real Electron 43 with the real
+`main.js` and probed from the renderer; all ~3,400 HTML interpolations and the main-process handlers
+were reviewed. No schema or data change.
+
+- The renderer can no longer read local files (`fetch('file:///…')`, XHR and `<iframe>` did work on
+  the `file://` page); CSP now sets `connect-src`, `frame-src`, `worker-src`, `media-src` to `'none'`.
+- All permission requests are denied except clipboard write; the sandbox is explicit; the emergency
+  restore window got a CSP and navigation guards.
+- Electron 43.2.0 → 43.9.0 and js-yaml 4.3.2; `npm audit --omit=dev` reports 0.
+- Two unescaped sinks fixed (analytics year filter; cached `generated` date on the public page).
+- The bridge upload key, activation code and reader PIN hashes no longer leak into the full export
+  or to the renderer; PII protection refuses to silently downgrade when its settings are removed;
+  changing the bridge host requires its key; the AV-exclusions script rejects typographic quotes
+  and drive roots; XLSX import and ISBN lookups are bounded and linear.
+
+**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed** (was 2568).
+
 ## v2.4.91
 
 **BG:** **Инсталаторът — пак по-малък (само българските и английските езици на Chromium).** Версията

@@ -215,3 +215,153 @@ test('З7 — публичната страница: „дата“ от кеш�
   assert.match(ft.textContent, /Показват се кеширани данни от 30\.11\.2026/, 'истинската дата се показва както досега');
   dom.window.close();
 });
+
+/* ---------------------------------------------------------------------
+   З8–З13 — главният процес (преглед на обработчиците).
+   --------------------------------------------------------------------- */
+test('З8 — скриптът за антивирусната: типографска кавичка или корен на диск в пътя не влизат в скрипта', async () => {
+  const Database = require('better-sqlite3');
+  const db = new Database(path.join(app.userData, 'library.db'));
+  const set = (v) => db.prepare('UPDATE settings SET catalog_folder = ? WHERE id = 1').run(v);
+  try {
+    for (const evil of ['C:\\Katalog\u2019; Start-Process calc; \u2018', 'C:\\K\u2018x', 'C:\\K\u201Ax', 'C:\\K\u201Bx', 'C:\\', 'D:', 'c:/']) {
+      set(evil);
+      const r = await app.invoke('security:exclusionInfo');
+      assert.ok(r.ok, JSON.stringify(r));
+      assert.ok(r.data.rejected.includes(evil), 'трябва да е отказан: ' + evil);
+      assert.ok(!r.data.safe.includes(evil), 'не бива да влезе в скрипта: ' + evil);
+    }
+    // Обикновени пътища — както досега, включително права кавичка, кирилица, & и мрежов дял.
+    for (const fine of ["C:\\Библиотека\\Каталог", "C:\\O'Brien & синове", '\\\\server\\share\\katalog', 'C:\\K']) {
+      set(fine);
+      const r = await app.invoke('security:exclusionInfo');
+      assert.ok(r.data.safe.includes(fine), 'трябва да влезе: ' + fine);
+    }
+  } finally { set(null); db.close(); }
+});
+
+test('З9 — тайните не отиват към екрана и не излизат в „Пълен износ“', async () => {
+  const Database = require('better-sqlite3');
+  const db = new Database(path.join(app.userData, 'library.db'));
+  try {
+    db.prepare("UPDATE settings SET online_upload_key = 'КЛЮЧ-ТАЙНА', pdp_salt = 'сол', pdp_verifier = 'проверител' WHERE id = 1").run();
+    const r = await app.invoke('settings:get');
+    assert.ok(r.ok);
+    for (const k of ['online_upload_key', 'pdp_salt', 'pdp_verifier']) assert.ok(!(k in r.data), 'settings:get връща ' + k);
+    assert.ok('lib_name' in r.data, 'останалите настройки са си там');
+    assert.doesNotMatch(JSON.stringify(r.data), /КЛЮЧ-ТАЙНА/);
+  } finally {
+    db.prepare('UPDATE settings SET online_upload_key = NULL, pdp_salt = NULL, pdp_verifier = NULL WHERE id = 1').run();
+    db.close();
+  }
+  const exp = read('handlers', 'export-all.js');
+  const m = /const PII_ALWAYS = \{([\s\S]*?)\n  \};/.exec(exp);
+  assert.ok(m, 'PII_ALWAYS липсва');
+  for (const col of ['online_pin_hash', 'online_upload_key', 'online_activation', 'pdp_salt', 'pdp_verifier', 'egn', 'id_card_no']) {
+    assert.match(m[1], new RegExp("'" + col + "'"), col + ' трябва винаги да е скрит в пълния износ');
+  }
+});
+
+test('З10 — защитата на личните данни: изтрити настройки при криптирани ЕГН не я „изключват“ тихо', async () => {
+  const Database = require('better-sqlite3');
+  const db = new Database(path.join(app.userData, 'library.db'));
+  const mk = (o) => app.invoke('readers:create', Object.assign({ category: 'възрастен', gdpr_consent: 1, status: 'активен' }, o));
+  try {
+    assert.equal((await app.invoke('pdp:setup', 'Много-дълга-парола-2026')).ok, true);
+    const a = await mk({ name: 'Иван Първи', card_no: '9101', egn: '8032056031' });
+    assert.ok(a.ok, JSON.stringify(a));
+    const stored = db.prepare("SELECT egn FROM readers WHERE card_no = '9101'").get().egn;
+    assert.match(stored, /^PDPv1:/, 'ЕГН е криптирано');
+    const keep = db.prepare('SELECT pdp_salt, pdp_verifier FROM settings WHERE id = 1').get();
+    // Някой с достъп до файла на базата изтрива солта и проверителя.
+    db.prepare('UPDATE settings SET pdp_salt = NULL, pdp_verifier = NULL WHERE id = 1').run();
+    const b = await mk({ name: 'Петър Втори', card_no: '9102', egn: '7501010010' });
+    assert.equal(b.ok, false, 'ново ЕГН НЕ бива да се запише в чист текст');
+    assert.match(b.error, /криптирани ЕГН\/№ ЛК, но настройките на защитата на личните данни липсват/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM readers WHERE card_no = '9102'").get().n, 0);
+    const again = await app.invoke('pdp:setup', 'Друга-дълга-парола-2026');
+    assert.equal(again.ok, false, 'повторното „Задай парола“ би криптирало наново вече криптираното');
+    assert.equal(db.prepare("SELECT egn FROM readers WHERE card_no = '9101'").get().egn, stored, 'старата стойност е непокътната');
+    // Читател без ЕГН може да се запише и в това състояние.
+    assert.equal((await mk({ name: 'Без ЕГН', card_no: '9103' })).ok, true);
+    // Върнати настройки (резервно копие) — всичко работи пак.
+    db.prepare('UPDATE settings SET pdp_salt = ?, pdp_verifier = ? WHERE id = 1').run(keep.pdp_salt, keep.pdp_verifier);
+    assert.equal((await mk({ name: 'Петър Втори', card_no: '9102', egn: '7501010010' })).ok, true);
+    assert.match(db.prepare("SELECT egn FROM readers WHERE card_no = '9102'").get().egn, /^PDPv1:/);
+  } finally { db.close(); }
+});
+
+/* Най-малкият възможен ZIP (без компресия) — за да се подаде на parseXlsx. */
+function zipStored(entries) {
+  const parts = [], central = [];
+  let off = 0;
+  for (const [name, text, forceOffset] of entries) {
+    const n = Buffer.from(name), data = Buffer.from(text);
+    const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(n.length, 26);
+    const cd = Buffer.alloc(46); cd.writeUInt32LE(0x02014b50, 0); cd.writeUInt32LE(data.length, 20); cd.writeUInt32LE(data.length, 24); cd.writeUInt16LE(n.length, 28);
+    cd.writeUInt32LE(forceOffset == null ? off : forceOffset, 42);
+    central.push(cd, n);
+    if (forceOffset == null) { parts.push(local, n, data); off += 30 + n.length + data.length; }
+  }
+  const cdBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22); eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(entries.length, 8); eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12); eocd.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, cdBuf, eocd]);
+}
+const SHEET = 'xl/worksheets/sheet1.xml';
+const sheetXml = (rows) => '<worksheet><sheetData>' + rows + '</sheetData></worksheet>';
+
+test('З11 — внос от XLSX: повреден файл не замразява и не изяжда паметта', () => {
+  const { parseXlsx, tagInner } = require('../importers');
+  // Истински малък файл — чете се както досега (вкл. самозатваряща се клетка до пълна).
+  const ok = parseXlsx(zipStored([[SHEET, sheetXml(
+    '<row r="1"><c r="A1" t="inlineStr"><is><t>Заглавие</t></is></c><c r="B1"/><c r="C1"><v>1999</v></c></row>'
+    + '<row r="2"><c r="A2" t="inlineStr"><is><t>Под </t><t>игото</t></is></c><c r="C2"><v>1894</v></c></row>')]]));
+  assert.deepEqual(ok, [['Заглавие', '', '1999'], ['Под игото', '', '1894']]);
+  // Колона отвъд XFD: дотук ~260 МБ на ред.
+  assert.throws(() => parseXlsx(zipStored([[SHEET, sheetXml('<row r="1"><c r="ZZZZZ1"><v>1</v></c></row>')]])), /отвъд последната възможна \(ZZZZZ1\)/);
+  // Стотици хиляди отварящи тагове без затварящ: дотук квадратично (минути).
+  const t0 = Date.now();
+  const r1 = parseXlsx(zipStored([[SHEET, sheetXml('<row r="1"><c r="A1"><v>1</v></c>' + '<c r="B1">'.repeat(300000) + '</row>')]]));
+  assert.deepEqual(r1, [['1']]);
+  assert.equal(tagInner('<t>'.repeat(300000), 't').length, 0);
+  assert.deepEqual(tagInner('<t>а</t><tx>не</tx><t xml:space="preserve"> б</t><t/>', 't'), ['а', ' б']);
+  assert.ok(Date.now() - t0 < 5000, 'разборът трябва да е линеен: ' + (Date.now() - t0) + ' ms');
+  // Два записа в архива, които сочат едни и същи данни (умножаване на паметта).
+  const base = zipStored([[SHEET, sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>')]]);
+  assert.ok(parseXlsx(base).length === 1);
+  assert.throws(() => parseXlsx(zipStored([[SHEET, sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>')], ['xl/worksheets/sheet2.xml', '', 0]])),
+    /сочат едни и същи данни/);
+});
+
+test('З12 — търсене по ISBN: отговор над 1 MB не се чете; XML с хиляди полета не се разбира', async () => {
+  const registerIsbnLookupHandlers = require('../handlers/isbn-lookup');
+  const handlers = new Map();
+  const ipc = { handle: (c, f) => handlers.set(c, f) };
+  let reply = null;
+  const db = { prepare: () => ({ get: () => ({ sru_endpoint: 'https://sru.example/sru' }) }) };
+  registerIsbnLookupHandlers(ipc, { net: { fetch: async () => reply }, getDb: () => db });
+  const sru = () => handlers.get('sru:lookup')({}, '9789540000017');
+  const big = '<x>' + 'а'.repeat(1024 * 1024 + 10) + '</x>';
+  reply = { ok: true, status: 200, text: async () => big };
+  let r = await sru();
+  assert.equal(r.ok, false, JSON.stringify(r).slice(0, 200));
+  // Поточно: спира се на тавана, без да изчете всичко.
+  let served = 0;
+  reply = { ok: true, status: 200, headers: { get: () => null }, body: { getReader: () => ({
+    read: async () => { served++; return served > 5000 ? { done: true } : { done: false, value: new Uint8Array(64 * 1024) }; },
+    cancel: async () => {} }) } };
+  r = await sru();
+  assert.equal(r.ok, false);
+  assert.ok(served < 40, 'четенето трябва да спре при ~1 MB, а прочете ' + served + ' парчета по 64 KB');
+  reply = { ok: true, status: 200, text: async () => '<records>' + '<datafield tag="245" ind1=" ">'.repeat(3000) + '</records>' };
+  r = await sru();
+  assert.equal(r.ok, false);
+  // Истински малък отговор — работи.
+  reply = { ok: true, status: 200, text: async () => '<searchRetrieveResponse><numberOfRecords>1</numberOfRecords><record><recordData><record><leader>00000nam a2200000 a 4500</leader>'
+    + '<datafield tag="245" ind1="1" ind2="0"><subfield code="a">Под игото</subfield></datafield>'
+    + '<datafield tag="100" ind1="1" ind2=" "><subfield code="a">Вазов, Иван</subfield></datafield></record></recordData></record></searchRetrieveResponse>' };
+  r = await sru();
+  assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+  assert.match(JSON.stringify(r.data), /Под игото/);
+});

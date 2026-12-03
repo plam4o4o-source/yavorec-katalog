@@ -520,6 +520,15 @@ module.exports = function registerOnlineAccessHandlers(ipcMain, deps) {
     /* v2.4.83: друг мост (или друг ключ) не знае нашата снимка и може да не
        поддържа features — следващото изпращане е пълно, по стария начин. */
     const prevUrl = String(db.prepare('SELECT online_bridge_url FROM settings WHERE id = 1').get().online_bridge_url || '');
+    /* v2.4.92: записаният ключ е за СТАРИЯ мост. Смяна на сървъра без нов ключ
+       щеше да изпрати снимката с читателите (имена, карти, заемания) И стария
+       ключ в заглавката към новия адрес — тоест достатъчно беше някой да смени
+       едно поле. Друг сървър иска своя ключ, въведен наново. */
+    const hostOf = (u) => { try { return new URL(u).host.toLowerCase(); } catch (err) { return ''; } };
+    if (url && prevUrl && hostOf(url) !== hostOf(prevUrl) && !key) {
+      throw new Error('Адресът на моста се сменя с друг сървър (' + hostOf(url) + ' вместо ' + hostOf(prevUrl)
+        + '). Въведете и ключа за качване за новия сървър — записаният ключ е за стария и не се изпраща другаде.');
+    }
     if (key || prevUrl !== url) {
       resetBridgeState();
       if (periodic) startPeriodicTimer();

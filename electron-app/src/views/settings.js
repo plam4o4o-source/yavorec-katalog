@@ -1094,7 +1094,7 @@ async function loadCalendarBox() {
   cb.innerHTML = cal.closed.length ? `
     <div class="wrap" style="border:0;box-shadow:none;margin-top:8px"><table class="ledger"><tbody>
     ${cal.closed.map(c => `<tr><td class="num">${bg(c.date)}</td><td>${esc(c.reason || '')}</td>
-      <td style="width:60px"><button class="btn sm dgr" onclick="removeClosedDay('${c.date}')">✕</button></td></tr>`).join('')}
+      <td style="width:60px"><button class="btn sm dgr" onclick="removeClosedDay('${jsq(c.date)}')">✕</button></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="hint" style="margin-top:8px">Няма добавени затворени дни.</div>';
   /* ОТ КОЯ ДАТА Е СПИСЪКЪТ (v2.4.71, Ч15). Обработчикът връща затворените дни,
      които още могат да влязат в забава (от началото на годината или от най-стария

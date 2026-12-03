@@ -130,11 +130,15 @@ function basisOf(book) {
    разпадне на „Аб“ и „а“ и редът да се загуби. Таблиците (.xlsx, .csv) минават
    през importers.readTable — там вече са разпознаването на кодировката и
    таваните срещу злонамерен архив. */
+const { tagInner } = require('../importers');
 function xmlText(xml, tagRe) {
   const out = [];
   let m;
   while ((m = tagRe.exec(xml)) !== null) out.push(m[1]);
-  return out.join('')
+  return xmlUnescapeText(out.join(''));
+}
+function xmlUnescapeText(s) {
+  return String(s)
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
 }
@@ -143,7 +147,9 @@ function docxText(parts) {
   if (doc) {
     /* Всеки абзац на свой ред — редът е това, което държи буквосъчетанието и
        числото му заедно (виж предпазителя в extractPairs). */
-    return String(doc).split(/<\/w:p>/).map(p => xmlText(p, /<w:t[^>]*>([\s\S]*?)<\/w:t>/g)).join('\n');
+    /* tagInner — линейно; регулярният израз тук беше квадратичен при <w:t> без
+       затварящ таг (виж importers.js, v2.4.92). */
+    return String(doc).split(/<\/w:p>/).map(p => xmlUnescapeText(tagInner(p, 'w:t').join(''))).join('\n');
   }
   const odt = parts['content.xml'];
   if (odt) return String(odt).split(/<\/text:p>/).map(p => xmlText(p, />([^<]*)</g)).join('\n');

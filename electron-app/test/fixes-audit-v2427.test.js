@@ -316,7 +316,7 @@ test('main.js: скритото меню губи ускорителите Ctrl+
   const tpl = MAIN.slice(MAIN.indexOf('Menu.buildFromTemplate('), MAIN.indexOf('Menu.buildFromTemplate(') + 400);
   assert.doesNotMatch(tpl, /reload|toggleDevTools|togglefullscreen/);
   assert.match(tpl, /zoomIn/);
-  assert.match(MAIN, /const \{ app, BrowserWindow, ipcMain, dialog, net, shell, Menu \} = require\('electron'\)/);
+  assert.match(MAIN, /const \{ app, BrowserWindow, ipcMain, dialog, net, shell, Menu(, session)? \} = require\('electron'\)/);
 });
 
 test('main.js: изтичането на резервации при старт не може да спре стартирането', () => {

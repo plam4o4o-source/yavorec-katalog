@@ -77,6 +77,21 @@ module.exports = function registerPdpHandlers(ipcMain, deps) {
     const s = pdpSettingsRow();
     return !!(s.pdp_salt && s.pdp_verifier);
   }
+  /* v2.4.92 — „ОСИРОТЕЛИ“ КРИПТИРАНИ СТОЙНОСТИ. Солта и проверителят стоят в
+     базата (тя може да е на споделен дял). Ако някой ги изтрие, програмата
+     решаваше, че защитата никога не е задавана: новите ЕГН се записваха в ЧИСТ
+     текст, а „Задай парола“ криптираше повторно вече криптираните стойности с нов
+     ключ — старите ставаха невъзстановими. Криптирана стойност без настройки на
+     защитата не е „защитата я няма“, а повредено състояние: нищо не се записва
+     върху него, докато базата не бъде върната от резервно копие. */
+  function pdpOrphaned() {
+    if (pdpConfigured()) return false;
+    return !!getDb().prepare(`SELECT 1 FROM readers
+      WHERE egn LIKE '${pii.FIELD_PREFIX}%' OR id_card_no LIKE '${pii.FIELD_PREFIX}%' LIMIT 1`).get();
+  }
+  const ORPHANED_MSG = 'В базата има криптирани ЕГН/№ ЛК, но настройките на защитата на личните данни липсват '
+    + '(изтрити са или базата е подменена). За да не се загубят криптираните данни, тук не се записва нищо. '
+    + 'Възстановете базата от резервно копие („Резервни копия“) или се обадете на поддръжката.';
   // Прилага се към всеки читателски ред, преди да напусне main процеса: разкрипта
   // egn/id_card_no ако защитата е отключена в момента, показва плейсхолдър ако е
   // заключена, и оставя непроменени старите стойности в чист текст (инсталации,
@@ -256,7 +271,18 @@ module.exports = function registerPdpHandlers(ipcMain, deps) {
   // нов читател без предишен ред няма какво да се пази, затова се изисква
   // отключване, ако е въведено ЕГН/№ ЛК.
   function preparePiiForWrite(out, prev) {
-    if (!pdpConfigured()) return;
+    if (!pdpConfigured()) {
+      if (!pdpOrphaned()) return;
+      /* Повредено състояние (виж pdpOrphaned): старата стойност се пази, нова в
+         чист текст не се приема. */
+      for (const f of ['egn', 'id_card_no']) {
+        const was = prev ? (prev[f] ?? '') : '';
+        const now = out[f] ?? '';
+        if (!now || now === was) { if (prev) out[f] = prev[f]; continue; }
+        throw new Error(ORPHANED_MSG);
+      }
+      return;
+    }
     for (const f of ['egn', 'id_card_no']) {
       /* Ключалка №2 срещу критичната находка от одита: плейсхолдърът НЕ Е
          стойност и никога не се записва — нито в чист текст, нито криптиран.
@@ -397,6 +423,7 @@ module.exports = function registerPdpHandlers(ipcMain, deps) {
         throw new Error('Паролата трябва да е поне ' + PDP_MIN_PASSWORD + ' знака.');
       }
       if (pdpConfigured()) throw new Error('Защитата вече е зададена — за смяна на паролата ползвайте смяната на паролата.');
+      if (pdpOrphaned()) throw new Error(ORPHANED_MSG);
       // Новите соли носят версията на параметрите на scrypt (виж pii-crypto.js).
       const salt = pii.generateSalt(pii.CURRENT_KDF_VERSION);
       const key = pii.deriveKey(password, salt);
