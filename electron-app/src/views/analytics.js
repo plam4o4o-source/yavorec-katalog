@@ -93,7 +93,7 @@ window.paintAnalyticsRows = paintAnalyticsRows;
 function analyticsListHtml(rows) {
   const total = rows.length, local = rows.filter(r => r.is_local).length;
   return `<div class="kpis">
-      ${kpi(KPI_ICONS.article, total, 'Описани статии', ANL_YEAR ? 'за ' + ANL_YEAR + ' г.' : 'общо в базата')}
+      ${kpi(KPI_ICONS.article, total, 'Описани статии', ANL_YEAR ? 'за ' + esc(ANL_YEAR) + ' г.' : 'общо в базата')}
       ${kpi(KPI_ICONS.local, local, 'Краеведски', 'за селото и района')}
     </div>
 

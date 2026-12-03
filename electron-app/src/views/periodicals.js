@@ -330,7 +330,7 @@ async function openPeriodical(id, year) {
       <div class="toolbar" id="perIssuesMore" style="justify-content:center;margin-top:6px"></div>`
       : `<div class="hint">${total ? 'За избраната година няма вписани броеве — изберете друга година.' : 'Все още няма вписани броеве.'}</div>`}`,
     `<button class="btn dgr" onclick="delPeriodical(${id})">Изтрий изданието</button>
-     <button class="btn" onclick="printPeriodicalCard(${id},'${esc(String(p.issue_year))}')">Печат / PDF на картона</button>
+     <button class="btn" onclick="printPeriodicalCard(${id},'${jsq(p.issue_year)}')">Печат / PDF на картона</button>
      <button class="btn" onclick="closeModal();periodicalForm(${id})">Редактирай</button>
      <button class="btn pri" onclick="closeModal()">Затвори</button>`);
   /* Опресняването виси на ЗАТВАРЯНЕТО, а не на един бутон: ✕ и Esc затварят
@@ -489,7 +489,7 @@ function periodicalVolumesSection(p) {
        том, се казва до бутона и в подсказката му, вместо да се сменя името на
        самото действие: библиотекарката търси бутона, който вече познава. */
     const btn = live ? ''
-      : `<button type="button" class="btn sm pri" onclick="volumeForm(${p.id},'${esc(String(v.year))}')"
+      : `<button type="button" class="btn sm pri" onclick="volumeForm(${p.id},'${jsq(v.year)}')"
           ${done ? 'title="Предишният комплект за тази година е отчислен с акт по чл. 35. Заместващият том (дарен или откупен) влиза във фонда със свой инвентарен номер; отчисленият остава в акта и в КДБФ Част № 3."' : ''}
           >Инвентирай годишния комплект</button>`
         + (done ? ' <span class="hint">заместващ том — предишният е отчислен</span>' : '');
@@ -570,7 +570,7 @@ async function volumeForm(periodicalId, year) {
       ${fld('Забележка към документа', 'note', { val: '', hint: 'напр. „подвързан в 2 тома“' })}
     </form>`,
     `<button class="btn" onclick="closeModal2()">Отказ</button>
-     <button class="btn pri" onclick="saveVolume(${p.id},'${esc(String(year))}')">Впиши в инвентарната книга</button>`);
+     <button class="btn pri" onclick="saveVolume(${p.id},'${jsq(year)}')">Впиши в инвентарната книга</button>`);
 }
 window.volumeForm = volumeForm;
 /* Скриването е с ДВЕ средства наведнъж — атрибутът `hidden` и `style.display` —

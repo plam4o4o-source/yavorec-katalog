@@ -154,3 +154,64 @@ test('preload.js: към екранния слой не изтича ipcRenderer
   // Няма „универсален“ канал, който приема името на канала от екранния слой.
   assert.doesNotMatch(pre, /\(\s*channel\s*,[^)]*\)\s*=>\s*ipcRenderer\.(invoke|send)\(\s*channel/, 'канал, избран от екранния слой');
 });
+
+/* ---------------------------------------------------------------------
+   З6, З7 — две места, където стойност влизаше в HTML без екраниране
+   (намерени при прегледа на всички 3 400 вмъквания в екраните).
+   --------------------------------------------------------------------- */
+test('З6 — аналитично описание: годината от базата не се изпълнява като HTML, когато се избере във филтъра', async () => {
+  const E = require('./helpers/e2e-app');
+  /* bootApp() ползва същия (вече пуснат) main.js — един процес, една база. */
+  const h = await E.bootApp();
+  const evil = '1999<img src=x onerror="window.__xss=1">';
+  const r = await h.api.analytics.create({ title: 'Статия', source_kind: 'друго', source_text: 'сборник', year: evil });
+  assert.ok(r.ok, JSON.stringify(r));
+  await h.go('analytics');
+  h.window.anlYear(evil);
+  await h.settle();
+  const extra = h.document.querySelector('#view .kpi-extra');
+  assert.ok(extra, 'плочката с броя липсва');
+  assert.equal(extra.querySelectorAll('img').length, 0, 'годината влезе в страницата като HTML');
+  assert.equal(h.document.querySelectorAll('#view img[src="x"]').length, 0);
+  assert.match(extra.textContent, /за 1999<img src=x/, 'показва се като текст');
+  assert.equal(h.window.__xss, undefined);
+  // bg(): повредена „дата“ от чужда база също остава текст.
+  const bg = (v) => h.window.eval('bg(' + JSON.stringify(v) + ')');   // bg е const, не е върху window
+  assert.equal(bg('2026-03-14'), '14.03.2026');
+  assert.equal(bg('<img src=x onerror=1>'), '&lt;img src=x onerror=1&gt;');
+  assert.equal(bg(''), '');
+});
+
+test('З7 — публичната страница: „дата“ от кеширан katalog.json не влиза в страницата като HTML', async () => {
+  const { JSDOM } = require('jsdom');
+  const E = require('./helpers/e2e-app');
+  const open = async (generated) => {
+    const cache = JSON.stringify({ generated, items: [{ inv: 1, t: 'Под игото', a: 'Вазов, Иван', av: 1, v: 'книга', l: 'български', o: 'за възрастни', u: '8', d: '2020-01-01' }] });
+    const dom = new JSDOM(fs.readFileSync(path.join(APP, '..', 'site', 'page-katalog.html'), 'utf8'), {
+      runScripts: 'dangerously', url: 'https://localhost/', pretendToBeVisual: true,
+      beforeParse(w) {
+        Object.defineProperty(w, 'localStorage', { value: { getItem: (k) => (k === 'katalog_cache' ? cache : null), setItem: () => {}, removeItem: () => {} }, configurable: true });
+        w.fetch = () => Promise.reject(new Error('няма връзка'));   // и двата живи източника падат → кешът
+        w.scrollTo = () => {};
+        w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+      }
+    });
+    const d = dom.window.document;
+    const t0 = Date.now();
+    while (!/кеширани данни/.test((d.getElementById('katFt') || {}).textContent || '')) {
+      if (Date.now() - t0 > 90000) throw new Error('страницата не стигна до кеша');
+      await E.sleep(50);
+    }
+    return dom;
+  };
+  let dom = await open('<img src=x onerror="window.__xss=1">');
+  let ft = dom.window.document.getElementById('katFt');
+  assert.equal(ft.querySelectorAll('img[src="x"]').length, 0, 'датата от кеша влезе като HTML');
+  assert.equal(dom.window.__xss, undefined);
+  assert.match(ft.textContent, /Показват се кеширани данни — свързаност/, 'невалидна дата просто не се показва');
+  dom.window.close();
+  dom = await open('2026-11-30');
+  ft = dom.window.document.getElementById('katFt');
+  assert.match(ft.textContent, /Показват се кеширани данни от 30\.11\.2026/, 'истинската дата се показва както досега');
+  dom.window.close();
+});

@@ -973,7 +973,7 @@ async function authorMarkSuggest() {
         + esc(s.fromLetter) + ')</i>' : '') +
       ' → <b>' + esc(s.mark) + '</b>';
     const alt = (s.refine || []).map(x =>
-      `<button type="button" class="btn sm" onclick="authorMarkTake('${esc(x.mark)}')">${esc(x.prefix)} → ${esc(x.mark)}</button>`).join(' ');
+      `<button type="button" class="btn sm" onclick="authorMarkTake('${jsq(x.mark)}')">${esc(x.prefix)} → ${esc(x.mark)}</button>`).join(' ');
     amHint(why + (alt ? '<br>В таблицата има ред за конкретен автор: ' + alt : ''));
     const cur = (el.value || '').trim();
     if (cur && cur !== s.mark) {
