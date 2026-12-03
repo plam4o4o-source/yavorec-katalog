@@ -31,6 +31,33 @@ module.exports = function registerIsbnLookupHandlers(ipcMain, deps) {
   // Осем секунди таван на заявка: при недостъпна услуга бутонът в интерфейса не бива да
   // стои „зает“ неопределено дълго. Двете услуги се питат едновременно, така че общото
   // изчакване също е около осем секунди.
+  /* ОТГОВОРЪТ ОТ ИНТЕРНЕТ Е ОГРАНИЧЕН (v2.4.92). Дотук res.text()/res.json()
+     четяха колкото им дадат: чужд или подменен сървър (адресът по подразбиране
+     на SRU е http, тоест и някой в същата мрежа) можеше да върне гигабайти и да
+     запълни паметта, или XML с хиляди незатворени полета, върху които разборът
+     е квадратичен — вече СЛЕД изтичането на времевия таван. Истински отговор за
+     една книга е няколко килобайта. */
+  const MAX_LOOKUP_BYTES = 1024 * 1024;
+  async function readLimited(res) {
+    const tooBig = () => new Error('Отговорът на услугата е необичайно голям (над 1 MB) и не е прочетен.');
+    const len = res.headers && typeof res.headers.get === 'function' ? Number(res.headers.get('content-length')) : NaN;
+    if (len > MAX_LOOKUP_BYTES) throw tooBig();
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks = []; let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > MAX_LOOKUP_BYTES) { try { await reader.cancel(); } catch (e) { /* вече прекъснат */ } throw tooBig(); }
+        chunks.push(Buffer.from(value));
+      }
+      return Buffer.concat(chunks).toString('utf8');
+    }
+    const text = await res.text();
+    if (text.length > MAX_LOOKUP_BYTES) throw tooBig();
+    return text;
+  }
   async function fetchJson(url) {
     const res = await net.fetch(url, {
       headers: { 'User-Agent': 'Inventar-Library-System' },
@@ -41,7 +68,7 @@ module.exports = function registerIsbnLookupHandlers(ipcMain, deps) {
       // за да не се каже „няма интернет“, когато книгата просто я няма.
       const err = /** @type {HttpStatusError} */ (new Error('HTTP ' + res.status)); err.httpStatus = res.status; throw err;
     }
-    return await res.json();
+    return JSON.parse(await readLimited(res));
   }
   /* Кръг 45, Ф1 — авторите от Google Books и Open Library.
 
@@ -225,8 +252,11 @@ const SRU_ENDPOINT_DEFAULT = 'http://lx2.loc.gov:210/lcdb';
       signal: AbortSignal.timeout(10000)
     });
     if (!res.ok) { const err = /** @type {HttpStatusError} */ (new Error('HTTP ' + res.status)); err.httpStatus = res.status; throw err; }
-    const xml = await res.text();
+    const xml = await readLimited(res);
     if (/<numberOfRecords>0<\/numberOfRecords>/i.test(xml)) return null;
+    /* Един запис има десетки полета; хиляди значат не-MARC или опит да се забави
+       разборът (всяко незатворено поле претърсва текста докрай). */
+    if ((xml.match(/<datafield\b/gi) || []).length > 2000) throw new Error('Отговорът на библиографския сървър не прилича на запис за една книга.');
     const records = parseMarcXml(xml);
     if (!records.length) return null;
     const book = marcToBook(records[0]);

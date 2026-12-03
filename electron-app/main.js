@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, net, shell, Menu, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
@@ -1327,7 +1327,12 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      /* Изрично (v2.4.92): от Electron 20 пясъчникът е включен по подразбиране,
+         но „по подразбиране“ се сменя с версията и с всяка друга настройка тук
+         (напр. nodeIntegration). Екранният слой няма достъп до Node и файловата
+         система — само до каналите от preload.js. */
+      sandbox: true
     }
   });
   /* Отваря се на цял екран (МАКСИМИЗИРАН, не kiosk/fullscreen): лентата на
@@ -1474,7 +1479,11 @@ function checkDbIntegrityAtStartup() {
    останалите изгледи. preload.js се зарежда по обичайния начин, затова
    window.api работи. */
 function emergencyRestoreHtml(reason) {
+  /* CSP (v2.4.92): страницата дотук нямаше никаква. Тя е file:// с достъп до
+     window.api — затова нищо отвън, без fetch/iframe (за file:// 'self' е целият
+     диск), само вграденият скрипт и стил по-долу. */
   return `<!doctype html><html lang="bg"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>InvLib — възстановяване на базата данни</title>
 <style>
   body { font-family: "Segoe UI", system-ui, sans-serif; background:#f4f1ea; color:#20242c; margin:0; padding:24px; }
@@ -1547,7 +1556,7 @@ function openEmergencyRestoreWindow(reason) {
     emergencyWindow = new BrowserWindow({
       width: 900, height: 620, title: 'InvLib — възстановяване на базата данни',
       icon: path.join(__dirname, 'icon.ico'),
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
     emergencyWindow.setMenuBarVisibility(false);
     emergencyWindow.loadFile(file);
@@ -1818,7 +1827,35 @@ if (!app.requestSingleInstanceLock()) {
   });
 }
 
+/* РАЗРЕШЕНИЯТА НА ЕКРАННИЯ СЛОЙ (v2.4.92).
+   По подразбиране Electron ОДОБРЯВА всяко искане за разрешение — камера,
+   микрофон, местоположение, известия, USB/HID/сериен порт, цял екран. Програмата
+   не ползва нито едно от тях (баркод четецът е клавиатура), тоест единственият,
+   който би ги поискал, е чужд код, попаднал в екранния слой. Затова всичко се
+   отказва, освен копирането в клипборда — бутоните „Копирай“ (писмо до читател,
+   адрес за телефона, скрипт за антивирусната) минават през
+   navigator.clipboard.writeText. ЧЕТЕНЕ от клипборда не е разрешено. */
+const ALLOWED_PERMISSIONS = new Set(['clipboard-sanitized-write']);
+function lockDownPermissions() {
+  const ses = session && session.defaultSession;
+  if (!ses) return;   // тестовият двойник на electron няма session
+  ses.setPermissionRequestHandler((wc, permission, callback) => callback(ALLOWED_PERMISSIONS.has(permission)));
+  ses.setPermissionCheckHandler((wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  if (typeof ses.setDevicePermissionHandler === 'function') ses.setDevicePermissionHandler(() => false);
+}
+/* ВСЕКИ ПРОЗОРЕЦ, не само главният (v2.4.92): без навигация извън заредения
+   файл, без <webview>, без нови прозорци. Главният прозорец слага след това
+   собствен обработчик за отваряне (createWindow — пропуска единствено адреса на
+   сайта към браузъра); аварийният прозорец за възстановяване дотук нямаше нито
+   една от тези забрани. */
+app.on('web-contents-created', (event, contents) => {
+  contents.on('will-navigate', (e) => e.preventDefault());
+  contents.on('will-attach-webview', (e) => e.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+});
+
 app.whenReady().then(() => {
+  lockDownPermissions();
   pruneOldLogs();
   /* Повреден или непрочетим config.json е тихата версия на „базата изчезна“:
      програмата пада на локалната папка и отваря ПРАЗНА база, а библиотекарят

@@ -164,9 +164,13 @@ module.exports = function registerExportAllHandlers(ipcMain, deps) {
        • И двете влизат в списъка „Скрити колони“ на ПРОЧЕТИ-МЕ.txt, който се
          съставя от същите тези списъци — тоест обещанието и действието остават
          едно нещо и не могат да се разминат пак. */
+  /* v2.4.92: ключът за качване към моста, кодът за активиране и хешовете на
+     ПИН-овете на читателите също са тайни и излизаха в чист вид в архива
+     (nastroyki.csv, chitateli.csv) — въпреки че handlers/online-access.js обещава
+     обратното. ПИН-ът е 6 цифри: хешът му се налучква за минути. */
   const PII_ALWAYS = {
-    readers: ['egn', 'id_card_no'],
-    settings: ['pdp_salt', 'pdp_verifier'],
+    readers: ['egn', 'id_card_no', 'online_pin_hash'],
+    settings: ['pdp_salt', 'pdp_verifier', 'online_upload_key', 'online_activation'],
     audit_log: ['diff']
   };
   const PII_WHEN_LOCKED = {

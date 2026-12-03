@@ -577,7 +577,7 @@ async function openAct(id) {
         `<li>инв. № ${esc(String(i.inv_number ?? '—'))} — ${esc(i.shelves_before)}</li>`).join('')}</ul>
       ${a.revoked_at ? 'Анулирането на акта НЕ ги връща по витрините — това се прави ръчно.' : ''}</div>` : ''}
     <div class="hint" style="margin-top:10px">Комисия: ${[a.committee1, a.committee2, a.committee3].filter(Boolean).map(esc).join(' · ') || '—'}</div>`,
-    `${a.revoked_at ? '' : `<button class="btn l dgr" onclick="revokeAct(${id}, '${esc(String(a.year))}')">Анулирай акта</button>`}
+    `${a.revoked_at ? '' : `<button class="btn l dgr" onclick="revokeAct(${id}, '${jsq(a.year)}')">Анулирай акта</button>`}
      <button class="btn" onclick="printActDoc(${id})">Печат на акта / PDF</button>
      <button class="btn pri" onclick="closeModal()">Затвори</button>`);
 }

@@ -393,15 +393,26 @@ test('смяна на адреса на моста или ключа нулир�
   assert.ok(settings(db).online_bridge_features);
   ipcMain.invoke('online:updateSettings', { online_bridge_url: BRIDGE + '/', online_upload_key: '' });   // същият адрес
   assert.ok(settings(db).online_bridge_features, 'същият адрес (и без нов ключ) не нулира');
-  ipcMain.invoke('online:updateSettings', { online_bridge_url: 'https://other.example/api/invlib', online_upload_key: '' });
+  /* v2.4.92: ДРУГ СЪРВЪР без нов ключ се отказва — записаният ключ е за стария
+     мост и не бива да тръгне (заедно със снимката на читателите) към нов адрес. */
+  const conn = () => db.prepare('SELECT online_bridge_url, online_upload_key FROM settings WHERE id = 1').get();
+  const before = conn();
+  const refused = ipcMain.invoke('online:updateSettings', { online_bridge_url: 'https://other.example/api/invlib', online_upload_key: '' });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /друг сървър \(other\.example вместо .+\)\. Въведете и ключа за качване/);
+  assert.deepEqual(conn(), before, 'нито адресът, нито ключът са пипнати');
+  assert.ok(settings(db).online_bridge_features, 'отказът не нулира нищо');
+  // Друг път на СЪЩИЯ сървър — без нов ключ, и нулира.
+  assert.equal(ipcMain.invoke('online:updateSettings', { online_bridge_url: BRIDGE + '/v2', online_upload_key: '' }).ok, true);
   let s = settings(db);
   assert.equal(s.online_bridge_features, null);
   assert.equal(s.online_last_hash, null);
   assert.equal(s.online_last_full, null);
   await withFetch(fetch, async () => { await api.syncOnline('б'); });
   assert.ok(settings(db).online_bridge_features);
-  ipcMain.invoke('online:updateSettings', { online_bridge_url: 'https://other.example/api/invlib', online_upload_key: 'NEW' });
+  assert.equal(ipcMain.invoke('online:updateSettings', { online_bridge_url: 'https://other.example/api/invlib', online_upload_key: 'NEW' }).ok, true, 'друг сървър С нов ключ — може');
   s = settings(db);
+  assert.deepEqual(conn(), { online_bridge_url: 'https://other.example/api/invlib', online_upload_key: 'NEW' });
   assert.equal(s.online_bridge_features, null, 'нов ключ — също');
   assert.equal(calls[1].gz, false);
   assert.ok(Array.isArray(calls[1].body.readers));

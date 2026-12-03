@@ -38,8 +38,17 @@ module.exports = function registerSecurityExclusionsHandlers(ipcMain, deps) {
      биха счупили самия PowerShell низ. `&`, `%`, `^` и подобните вече са
      безобидни, защото не минават през cmd — а те са напълно законни в имена на
      папки под Windows (в „Читалище & библиотека“ например). */
-  const UNSAFE_IN_PATH = /[\r\n\x00-\x1F\x7F]/;
-  function pathIsSafe(v) { return typeof v === 'string' && !!v.trim() && !UNSAFE_IN_PATH.test(v); }
+  /* v2.4.92 — ТИПОГРАФСКИТЕ ЕДИНИЧНИ КАВИЧКИ. PowerShell приема ‘ ’ ‚ ‛ (U+2018–U+201B)
+     за ограничители на низ наравно с правата кавичка, а psQuote удвоява само
+     правата. Път „C:\Katalog’; Start-Process …; ‘“ (папката на каталога идва от
+     БАЗАТА, а тя може да е на споделен дял или възстановена от чуждо копие) би
+     излязъл от низа и би се изпълнил КАТО АДМИНИСТРАТОР — файлът се пуска с
+     „Изпълни като администратор“. Такъв път не влиза в скрипта (показва се при
+     „добавете ги на ръка“). Отказва се и коренът на диск („C:\“): изключване на
+     цял диск от антивирусната не е нещо, което програмата бива да предлага. */
+  const UNSAFE_IN_PATH = /[\r\n\x00-\x1F\x7F\u2018\u2019\u201A\u201B]/;
+  const DRIVE_ROOT = /^[A-Za-z]:[\\/]*$/;
+  function pathIsSafe(v) { return typeof v === 'string' && !!v.trim() && !UNSAFE_IN_PATH.test(v) && !DRIVE_ROOT.test(v.trim()); }
 
   function buildPowerShell(dirs, exePath) {
     const list = dirs.map(d => "'" + psQuote(d) + "'").join(",\n    ");

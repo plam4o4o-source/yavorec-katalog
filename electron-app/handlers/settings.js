@@ -15,7 +15,16 @@
 module.exports = function registerSettingsHandlers(ipcMain, deps) {
   const { getDb, run, logAudit, dialog, getMainWindow, fs, path } = deps;
 
-  ipcMain.handle('settings:get', /** @returns {IpcReply<'settings:get'>} */ () => run(() => getDb().prepare('SELECT * FROM settings WHERE id = 1').get()));
+  /* Тайните не отиват към екранния слой (v2.4.92): ключът за качване към моста,
+     солта и проверителят на защитата на личните данни. Екранът не ги ползва —
+     пита „зададен ли е“ през online:status и pdp:status — а всичко, което стигне
+     до него, е достъпно и за чужд код, попаднал там. */
+  const SECRET_SETTINGS = ['online_upload_key', 'pdp_salt', 'pdp_verifier'];
+  ipcMain.handle('settings:get', /** @returns {IpcReply<'settings:get'>} */ () => run(() => {
+    const row = getDb().prepare('SELECT * FROM settings WHERE id = 1').get();
+    if (row) for (const k of SECRET_SETTINGS) delete row[k];
+    return row;
+  }));
   /* Числовите настройки минават през нормализиране (одит v2.4.24). Формата праща
      `el.value`, тоест ИЗЧИСТЕНОТО поле пристига като празен низ, а колоната е
      INTEGER/REAL без NOT NULL — SQLite пази '' като ТЕКСТ (празният низ няма

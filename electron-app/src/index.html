@@ -12,7 +12,12 @@
      Добавени са обаче object-src/base-uri/form-action — не изискват промяна в
      кода (формите тук никога реално не се "submit"-ват, няма <object>/<base>),
      а затварят реални пътища за инжекция дори без да пипаме script-src. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<!-- connect-src/frame-src/worker-src/media-src 'none' (v2.4.92): страницата е file://, а
+     за file:// 'self' значи ВСЕКИ локален файл. Без тези редове чужд код, попаднал
+     в екранния слой, можеше да прочете произволен файл от компютъра с
+     fetch('file:///…'), XMLHttpRequest или <iframe> (проверено в истински Electron).
+     Програмата не ползва нито едно от трите — всичко минава през window.api. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>InvLib · Библиотечна система</title>
 <link rel="stylesheet" href="style.css">
 </head>

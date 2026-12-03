@@ -390,7 +390,7 @@ var SHELVES=[],NEW_SET=null,NEW_DAYS=60;
 /* К9 (v2.4.69): „стойност на отдела → публичен надпис“ от katalog.json
    (ключ departments). Празно при стар файл и при демо записите. */
 var DEPTS={};
-function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function $(id){return document.getElementById(id)}
 
 function showLoading(){
@@ -491,8 +491,10 @@ async function bootInner(){
     /* Има кеш от по-раншен успешен fetch — показва се, но НЕ като живи данни:
        предупреждение с датата на кеша (j.generated) плюс диагностиката. */
     D=j.items; SHELVES=(j.shelves||[]); DEPTS=(j.departments&&typeof j.departments==='object')?j.departments:{}; setupDynamic();
-    var genStr=(j.generated||'').split('-').reverse().join('.');
-    var whenTxt=genStr?(' от '+genStr):'';
+    /* Датата от кеша влиза в HTML (бележката под каталога) — приема се само
+       ако е дата; всичко друго от katalog.json/localStorage се отхвърля. */
+    var genStr=/^\d{4}-\d{2}-\d{2}$/.test(String(j.generated||''))?String(j.generated).split('-').reverse().join('.'):'';
+    var whenTxt=genStr?(' от '+esc(genStr)):'';
     finish(genStr||'—','<br><span style="color:#a0522d">Показват се кеширани данни'+whenTxt+' — свързаност с живите източници не бе възможна.</span>'+diagHtml());
   }
   else if(j&&j.items){ D=j.items; SHELVES=(j.shelves||[]); DEPTS=(j.departments&&typeof j.departments==='object')?j.departments:{}; setupDynamic(); finish((j.generated||'').split('-').reverse().join('.'),''); }
