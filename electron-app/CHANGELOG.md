@@ -45,7 +45,7 @@ for full detail.
   да заеме гигабайти памет (колона „ZZZZZ1“, тагове без затварящ, два записа към едни и същи данни);
   отговор от интернет се четеше без таван. Разборът вече е линеен и с тавани.
 
-**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни** (преди: 2568).
+**Проверено:** `npm run test:all` минава; `node --test` — **2584 теста, 0 неуспешни** (преди: 2568).
 Нов тест `test/zashtiti-v2492.test.js` (16 проверки); тестовете за двете вмъквания падат без
 поправката. В истински Electron след поправките: четенето на файл с fetch/XHR/iframe — отказано;
 `eval` — отказан; нищо не излиза към интернет (fetch, изображение, WebSocket, скрипт, iframe);
@@ -70,7 +70,7 @@ were reviewed. No schema or data change.
   changing the bridge host requires its key; the AV-exclusions script rejects typographic quotes
   and drive roots; XLSX import and ISBN lookups are bounded and linear.
 
-**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed** (was 2568).
+**Verified:** `npm run test:all` passes; `node --test` — **2584 tests, 0 failed** (was 2568).
 
 ## v2.4.91
 
