@@ -147,7 +147,16 @@ function startMainApp(opts) {
   };
   const net = { request: () => { throw new Error('мрежата е изключена в тестовата среда'); } };
 
-  stubModule(ELECTRON_ID, { app, BrowserWindow: FakeBrowserWindow, ipcMain, dialog, net, shell });
+  /* Сесията на Electron — само колкото да се види какво main.js е закачил върху
+     нея (обработчиците на разрешения, v2.4.92). */
+  const sessionCalls = {};
+  const session = { defaultSession: {
+    setPermissionRequestHandler: (fn) => { sessionCalls.request = fn; },
+    setPermissionCheckHandler: (fn) => { sessionCalls.check = fn; },
+    setDevicePermissionHandler: (fn) => { sessionCalls.device = fn; }
+  } };
+
+  stubModule(ELECTRON_ID, { app, BrowserWindow: FakeBrowserWindow, ipcMain, dialog, net, shell, session });
   stubModule(UPDATER_ID, {
     autoUpdater: {
       autoDownload: false, autoInstallOnAppQuit: false,
@@ -159,7 +168,7 @@ function startMainApp(opts) {
   require(MAIN_ID);
 
   started = {
-    dir, userData, handlers, sent, dialogCalls, shellCalls, windows,
+    dir, userData, handlers, sent, dialogCalls, shellCalls, windows, sessionCalls, appEvents,
     get windowOpenHandler() { return windowOpenHandler; },
     /* Изпълнява канала точно както го вика renderer-ът през preload.js. */
     invoke: (channel, ...args) => {
