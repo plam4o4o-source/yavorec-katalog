@@ -33,7 +33,7 @@ for full detail.
 - **Без демо записи.** Ако каталогът временно не се зарежда и в браузъра няма запазено копие,
   страницата казва това и дава диагностика, вместо да показва три чужди книги.
 
-**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни** (преди: 2586).
+**Проверено:** `npm run test:all` минава; `node --test` — **2593 теста, 0 неуспешни** (преди: 2586).
 Нов тест `test/stranitsa-v2494.test.js`: в шаблона няма данни на библиотека; генераторът попълва
 настройката и заглавието (екранирано) и отказва невалидни имена; ненастроена страница не тегли нищо;
 настроена тегли от своето хранилище и показва името и мястото от `katalog.json`; име с HTML не се
@@ -51,7 +51,7 @@ library name and place come from `katalog.json` (now including `org`). "Online c
 for the website…" saves the page pre-filled from the program's settings. An unconfigured page says
 what to fill in; with no data and no cache it says so instead of showing demo books.
 
-**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed** (was 2586).
+**Verified:** `npm run test:all` passes; `node --test` — **2593 tests, 0 failed** (was 2586).
 
 ## v2.4.93
 
