@@ -25,7 +25,7 @@ for full detail.
   изключването ѝ не може да се върне без преинсталиране.
 - Наръчникът, 14.1 — нов подраздел за тази грешка.
 
-**Проверено:** `npm run test:all` минава; `node --test` — **@@TESTS@@ теста, 0 неуспешни** (преди: 2584).
+**Проверено:** `npm run test:all` минава; `node --test` — **2586 теста, 0 неуспешни** (преди: 2584).
 Нов тест `test/blokiran-modul-v2493.test.js`: истинският `main.js` в отделен процес с модул на
 базата, който хвърля точно тази грешка — и какво казва диалогът; заключената база пази своя диалог.
 
@@ -39,7 +39,7 @@ There is now a dedicated dialog (what was blocked, the database is fine, where t
 is, and that turning it off cannot be undone without a reset). The block itself remains until the
 installer is code-signed.
 
-**Verified:** `npm run test:all` passes; `node --test` — **@@TESTS@@ tests, 0 failed** (was 2584).
+**Verified:** `npm run test:all` passes; `node --test` — **2586 tests, 0 failed** (was 2584).
 
 ## v2.4.92
 
