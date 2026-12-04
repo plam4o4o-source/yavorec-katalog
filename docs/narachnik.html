@@ -6,7 +6,7 @@
 <style>
   @page { size: A4; margin: 22mm 18mm 20mm 18mm;
     @bottom-right { content: "стр. " counter(page) " от " counter(pages); font-family: 'DejaVu Sans', 'Noto Sans', sans-serif; font-size: 8pt; color: #9a8a76; }
-    @bottom-left { content: "Наръчник за библиотекаря — InvLib v2.4.92"; font-family: 'DejaVu Sans', 'Noto Sans', sans-serif; font-size: 8pt; color: #9a8a76; } }
+    @bottom-left { content: "Наръчник за библиотекаря — InvLib v2.4.93"; font-family: 'DejaVu Sans', 'Noto Sans', sans-serif; font-size: 8pt; color: #9a8a76; } }
   @page :first { @bottom-right { content: none; } @bottom-left { content: none; } }
   * { box-sizing: border-box; }
   body {
@@ -69,7 +69,7 @@
   <div class="brand">I N V L I B</div>
   <h1>Наръчник за библиотекаря</h1>
   <div class="sub">Библиотечна система „InvLib“ — пълно ръководство по раздели</div>
-  <div class="meta">Версия на наръчника за програма v2.4.92 · 3 декември 2026 г.</div>
+  <div class="meta">Версия на наръчника за програма v2.4.93 · 4 декември 2026 г.</div>
   <div class="meta">Автор на програмата: Пламен Христов · GPL-3.0-or-later, свободен софтуер</div>
   <img class="devlogo" src="assets/dev-logo.png" alt="Пламен Христов">
 </div>
@@ -4191,6 +4191,24 @@ LibreOffice и с Notepad на всяка машина, включително �
 скриптът не може да пренесе безопасно, прозорецът показва <b>отделно</b> (от
 v2.4.73) — добавете я на ръка: „Защита на Windows“ → „Защита от вируси и
 заплахи“ → „Изключения“.</li>
+</ul>
+
+<h3>„An Application Control policy has blocked this file“ (Windows 11)</h3>
+<p>На нов компютър с Windows 11 програмата може да се инсталира, но при първото пускане
+да покаже грешка с този текст и файл <span class="mono">better_sqlite3.node</span>. Това е
+<b>„Интелигентен контрол на приложенията“ (Smart App Control)</b>: защита на Windows 11,
+която спира програмни файлове без платен цифров подпис, ако не ги познава. Базата данни
+<b>не е повредена</b> — програмата изобщо не е стигнала до нея. От v2.4.93 самата програма
+казва това (до v2.4.92 по грешка показваше „базата се ползва от друг компютър“).</p>
+<ul class="check">
+<li>Проверка: Старт → „Защита в Windows“ → „Управление на приложения и браузър“ →
+„Интелигентен контрол на приложенията“. Ако пише „Включено“ или „Оценяване“, причината е
+тази.</li>
+<li>Изключването му позволява програмата да работи. <b>Внимание:</b> Windows не позволява
+да се включи отново, без да се преинсталира или нулира — компютърът остава със стандартната
+защита (Defender), както всеки компютър с Windows 10.</li>
+<li>На компютри с Windows 10 и на компютри, обновени от Windows 10 към 11, тази защита я
+няма и грешката не се появява.</li>
 </ul>
 
 <h2>14.2 Програмата не намира базата данни / грешка при стартиране</h2>

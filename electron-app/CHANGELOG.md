@@ -11,6 +11,36 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.93
+
+**BG:** **Когато Windows блокира програмата, тя го казва вярно.** Версията на базата не се вдига.
+
+- На нов компютър с Windows 11 програмата не тръгна: „An Application Control policy has blocked this
+  file … better_sqlite3.node“. Това е „Интелигентен контрол на приложенията“ (Smart App Control) —
+  Windows спира модула за базата, защото програмата не е подписана с цифров сертификат. Базата не е
+  докосната.
+- Програмата обаче показваше диалога за **заключена база** („ползва се от друг компютър, затворете
+  другите работни места“): проверката за „locked“ намираше думата „b**locked**“. Сега има отделен
+  диалог — какво е спряло програмата, че базата е наред, къде се вижда настройката в Windows и че
+  изключването ѝ не може да се върне без преинсталиране.
+- Наръчникът, 14.1 — нов подраздел за тази грешка.
+
+**Проверено:** `npm run test:all` минава; `node --test` — **2586 теста, 0 неуспешни** (преди: 2584).
+Нов тест `test/blokiran-modul-v2493.test.js`: истинският `main.js` в отделен процес с модул на
+базата, който хвърля точно тази грешка — и какво казва диалогът; заключената база пази своя диалог.
+
+**Известно:** самата блокировка остава, докато инсталаторът не е подписан — тази версия поправя
+съобщението, не причината.
+
+**EN:** **When Windows blocks the app, the app now says so.** On a new Windows 11 PC, Smart App
+Control blocked the unsigned native database module (`better_sqlite3.node`). The app showed the
+"database is locked by another computer" dialog because the check for "locked" matched "b**locked**".
+There is now a dedicated dialog (what was blocked, the database is fine, where the Windows setting
+is, and that turning it off cannot be undone without a reset). The block itself remains until the
+installer is code-signed.
+
+**Verified:** `npm run test:all` passes; `node --test` — **2586 tests, 0 failed** (was 2584).
+
 ## v2.4.92
 
 **BG:** **Проверка на защитите.** Програмата беше пусната в истински Electron 43 с истинския
