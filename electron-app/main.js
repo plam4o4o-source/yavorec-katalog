@@ -2866,7 +2866,7 @@ function buildCatalogPayload() {
                WHERE direction = 'входящо' AND book_id IS NOT NULL AND status IN ('изпратено', 'получено')
                GROUP BY book_id) mz ON mz.book_id = b.id
     WHERE b.status != 'отчислен' AND COALESCE(b.department,'') != 'служебен' ORDER BY b.title`).all();
-  const s = db.prepare('SELECT lib_name, place FROM settings WHERE id = 1').get() || {};
+  const s = db.prepare('SELECT lib_name, org, place FROM settings WHERE id = 1').get() || {};
   const opacMap = {};
   for (const r of db.prepare(`SELECT category, value, opac_label FROM authorised_values WHERE opac_label IS NOT NULL AND TRIM(opac_label) <> ''`).all()) {
     (opacMap[r.category] = opacMap[r.category] || {})[r.value] = r.opac_label;
@@ -2905,7 +2905,9 @@ function buildCatalogPayload() {
     if (v && depMap[v] && depMap[v] !== v) deptLabels[v] = depMap[v];
   }
   return {
-    library: s.lib_name || '', place: s.place || '',
+    /* org (v2.4.94): страницата на сайта вече не носи името на читалището в себе
+       си — взима го оттук (org, иначе library) заедно с place. */
+    library: s.lib_name || '', org: s.org || '', place: s.place || '',
     generated: localDate(),
     items: books.map(b => publicBookFields(b, opacMap)),
     ...(shelfList.length ? { shelves: shelfList } : {}),
@@ -3424,5 +3426,5 @@ require('./handlers/shelves')(ipcMain, {
    (виж CATALOG_PUBLISH_DIRT); publishOnQuit — публикуването при затваряне. */
 const { startAutoPushTimer, stopAutoPushTimer, warnUnpublishedCatalogOnQuit, publishOnQuit } = require('./handlers/catalog')(ipcMain, {
   getDb: () => db, run, logAudit, dialog, getMainWindow: () => mainWindow, fs, path, execFile,
-  csvCell, flushCatalogWrite, buildCatalogPayload: catalogPayloadNow, catalogJsonText, catalogChanges
+  csvCell, flushCatalogWrite, buildCatalogPayload: catalogPayloadNow, catalogJsonText, catalogChanges, app
 });

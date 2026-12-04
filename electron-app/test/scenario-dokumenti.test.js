@@ -1296,7 +1296,7 @@ test('15. регистрите на документите: пълнота ср�
     // Периодиката (кръг 37): абонаментният списък за годината и кардексът.
     'printPeriodikaYear', 'printPeriodicalCard'];
   const expectedExporters = ['exportReadersCsv', 'exportDnevnikCsv', 'exportCatalogCsv',
-    'exportCatalog', 'exportMarc', 'exportDc', 'exportAuditCSV'];
+    'exportCatalog', 'exportMarc', 'exportDc', 'exportAuditCSV', 'exportKatalogPage'];
   assert.deepEqual([...printers].sort(), expectedPrinters.slice().sort(), 'изброяването на печатните функции се разминава с кода');
   assert.deepEqual([...exporters].sort(), expectedExporters.slice().sort(), 'изброяването на изнасянията се разминава с кода');
   assert.deepEqual([...printers].filter(n => !covered.has(n)), [], 'печатни функции извън регистъра');

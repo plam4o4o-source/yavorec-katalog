@@ -649,7 +649,8 @@ test('19. всеки документ, издаден от src/views/, е пок
   const EXPORTED = new Set([
     'exportReadersCsv', 'exportDnevnikCsv', 'exportCatalogCsv',  // 18
     'exportCatalog', 'exportMarc', 'exportDc',                   // handlers-catalog
-    'exportAuditCSV'                                             // fixes-audit-v2414
+    'exportAuditCSV',                                            // fixes-audit-v2414
+    'exportKatalogPage'                                          // stranitsa-v2494 (страницата за сайта)
   ]);
 
   /* Маскира низовете и коментарите с интервали. Дължината и редовете се пазят,

@@ -56,10 +56,16 @@ test('А: katalog.json носи том (`vol`) и страници (`pg`) — с
 
 /* ---------------- Б) страницата ---------------- */
 const PAGE = path.join(__dirname, '..', '..', 'site', 'page-katalog.html');
-const GH = 'https://raw.githubusercontent.com/plam4o4o-source/yavorec-katalog/main/katalog.json';
+/* v2.4.94: страницата е общ шаблон без адрес на конкретна библиотека — тестът
+   я настройва така, както го прави InvLib („Страница за сайта…“). */
+function configured(html, cfg) {
+  return html.replace(/(<script type="application\/json" id="katCfg">)[\s\S]*?(<\/script>)/,
+    (m, a, b) => a + JSON.stringify(Object.assign({ ghUser: 'biblioteka', ghRepo: 'katalog', ghBranch: 'main' }, cfg || {})) + b);
+}
+const GH = 'https://raw.githubusercontent.com/biblioteka/katalog/main/katalog.json';
 async function openPage(cat) {
   const { JSDOM } = require('jsdom');
-  const dom = new JSDOM(fs.readFileSync(PAGE, 'utf8'), {
+  const dom = new JSDOM(configured(fs.readFileSync(PAGE, 'utf8')), {
     runScripts: 'dangerously', url: 'https://localhost/', pretendToBeVisual: true,
     beforeParse(w) {
       Object.defineProperty(w, 'localStorage', { value: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, configurable: true });

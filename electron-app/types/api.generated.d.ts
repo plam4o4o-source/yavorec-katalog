@@ -634,6 +634,8 @@ interface InvLibApi {
     exportMarc: IpcMethod<'catalog:exportMarc'>;
     /** канал „catalog:exportDc“ */
     exportDc: IpcMethod<'catalog:exportDc'>;
+    /** канал „catalog:exportPage“ */
+    exportPage: IpcMethod<'catalog:exportPage'>;
     /** канал „catalog:updateGh“ */
     updateGh: IpcMethod<'catalog:updateGh'>;
     /** канал „catalog:gitPublishNow“ */
