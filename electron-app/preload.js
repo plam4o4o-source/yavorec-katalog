@@ -471,6 +471,7 @@ contextBridge.exposeInMainWorld('api', {
     exportCsv: invoke('catalog:exportCsv'),
     exportMarc: invoke('catalog:exportMarc'),
     exportDc: invoke('catalog:exportDc'),
+    exportPage: invoke('catalog:exportPage'),
     updateGh: invoke('catalog:updateGh'),
     gitPublishNow: invoke('catalog:gitPublishNow'),
     remoteCheck: invoke('catalog:remoteCheck')

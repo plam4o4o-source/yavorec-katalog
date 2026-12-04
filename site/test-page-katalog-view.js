@@ -23,8 +23,14 @@ try { JSDOM = require('jsdom').JSDOM; } catch (e) {
 }
 const file = process.argv[2] || path.join(__dirname, 'page-katalog.html');
 const N = parseInt(process.argv[3] || '15000', 10);
-const html = fs.readFileSync(file, 'utf8');
-const GITHUB = 'https://raw.githubusercontent.com/plam4o4o-source/yavorec-katalog/katalog/katalog.json';
+/* v2.4.94: страницата е общ шаблон без адрес на конкретна библиотека — тестът
+   я настройва така, както го прави InvLib („Страница за сайта…“). */
+function configured(html, cfg) {
+  return html.replace(/(<script type="application\/json" id="katCfg">)[\s\S]*?(<\/script>)/,
+    (m, a, b) => a + JSON.stringify(Object.assign({ ghUser: 'biblioteka', ghRepo: 'katalog', ghBranch: 'main' }, cfg || {})) + b);
+}
+const html = configured(fs.readFileSync(file, 'utf8'));
+const GITHUB = 'https://raw.githubusercontent.com/biblioteka/katalog/katalog/katalog.json';
 
 /* Синтетичен фонд с формата на истинския: множество екземпляри на заглавие,
    празни полета, повредени редове, кирилица. */

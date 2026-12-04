@@ -1,19 +1,15 @@
-<title>Електронен каталог – НЧ „Васил Левски 1922“, Яворец | Онлайн библиотечни ресурси</title>
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "DataCatalog",
-  "name": "Електронен каталог – НЧ „Васил Левски 1922“",
-  "url": "https://chyavorec.org/index/elektronen_katalog/0-70",
-  "description": "Онлайн електронен каталог с книги, архиви и библиотечни ресурси на НЧ „Васил Левски 1922“, Яворец.",
-  "provider": {
-    "@type": "Library",
-    "name": "НЧ „Васил Левски 1922“",
-    "url": "https://chyavorec.org/"
-  }
-}
-</script>
-<link rel="canonical" href="https://chyavorec.org/index/elektronen_katalog/0-70">
+<title>Електронен каталог</title>
+<!-- ═══════════════════ НАСТРОЙКА НА СТРАНИЦАТА ═══════════════════
+     Единственото, което всяка библиотека попълва: къде в GitHub програмата
+     InvLib публикува каталога (същото като в InvLib → „Онлайн каталог“ →
+     „Хранилище в GitHub“). Името на библиотеката, населеното място и самите
+     книги идват от katalog.json — в страницата няма данни на конкретна
+     библиотека. Най-лесно: InvLib → „Онлайн каталог“ → „Страница за сайта…“
+     извежда страницата с вече попълнени стойности.
+       ghUser   — потребител (или организация) в GitHub
+       ghRepo   — хранилище с каталога
+       ghBranch — основен клон (обикновено main) -->
+<script type="application/json" id="katCfg">{"ghUser":"","ghRepo":"","ghBranch":"main"}</script>
 
 
 <style>/* Електронен каталог — публичната страница (uCoz Page Editor).
@@ -295,7 +291,7 @@
   <div class="kat-head kat-r" id="katHead">
     <div class="kat-eyebrow">Библиотека</div>
     <h1 class="kat-title">Електронен <em>каталог</em></h1>
-    <div class="kat-sub">Народно читалище „Васил Левски – 1922“ · с. Яворец</div>
+    <div class="kat-sub" id="katLib"></div>
     <div class="kat-rule"></div>
   </div>
 
@@ -332,7 +328,7 @@
     <div class="kat-how kat-r">
       <div><span class="kat-how-n">01</span><b>Намерете заглавието</b>Зеленият знак „налична“ означава, че документът в момента е на рафта в библиотеката.</div>
       <div><span class="kat-how-n">02</span><b>Запишете сигнатурата</b>Например <em>886.7/В 15</em> — по нея библиотекарят намира книгата на рафта за секунди.</div>
-      <div><span class="kat-how-n">03</span><b>Заповядайте в читалището</b>Записването на нов читател е безплатно и отнема пет минути. Работното време е на страница „Контакти“.</div>
+      <div><span class="kat-how-n">03</span><b>Заповядайте в библиотеката</b>Записването на нов читател е безплатно и отнема пет минути. Работното време е обявено на сайта на библиотеката.</div>
     </div>
   </div>
 
@@ -358,7 +354,7 @@
     <button class="kat-more" id="katM" type="button" style="display:none">Покажи още</button>
   </div>
 
-  <div class="kat-foot" id="katFt">Народно читалище „Васил Левски – 1922“ · с. Яворец, общ. Габрово<br><span class="kat-poweredby">Библиотечен софтуер: InvLib</span></div>
+  <div class="kat-foot" id="katFt"><span class="kat-poweredby">Библиотечен софтуер: InvLib</span></div>
 </div>
 
 <script>
@@ -367,21 +363,60 @@
    кеш, диагностика, резервни пътища. Изгледът отдолу е пренаписан, но пътят,
    по който каталогът СТИГА дотук, е същият и се пази от същите осем сценария
    в site/test-page-katalog.js. */
-var STATIC=[{"inv":1,"a":"Вазова, Вера","t":"Иван Вазов и неговите близки","s":"Спомени","c":"София","p":"F.P.A","y":"1994","v":"книга","l":"български","u":"886.7(092)(093.3)","g":"886.7/Г 13","o":"за възрастни","k":"","n":"Писма Стихотворения от Иван Вазов и посветени на поета","cv":"","av":1},{"inv":2,"a":"Габе, Дора Петрова; Шишкова, Магдалена","t":"Светът е тайна","s":"Поезия & проза","c":"София","p":"Унив. изд. Св. Климент Охридски","y":"1994","v":"книга","l":"български","u":"886.7-8","g":"886.7/Г 13","o":"за възрастни","k":"","n":"","cv":"","av":1},{"inv":3,"a":"Славейков, Пенчо","t":"На острова на блаженните","s":"Антология","c":"София","p":"Хемус","y":"1949","v":"книга","l":"български","u":"886.7-1","g":"886.7/С 42","o":"за възрастни","k":"","n":"","cv":"","av":1}], STATIC_GEN="25.07.2026";
-var LIVE_URL="https://raw.githubusercontent.com/plam4o4o-source/yavorec-katalog/katalog/katalog.json";
-/* Каталогът идва от GitHub, качван автоматично от библиотечния компютър.
-   raw.githubusercontent.com изпраща правилното CORS заглавие сам — не са нужни
-   чужди прокита, каквито изискваше OneDrive. jsDelivr е независим резервен път
-   (друга инфраструктура), в случай че GitHub временно има проблем. */
-var SOURCES=[
-  {url:LIVE_URL,label:'GitHub'},
-  {url:'https://cdn.jsdelivr.net/gh/plam4o4o-source/yavorec-katalog@katalog/katalog.json',label:'jsDelivr (резервен път)'},
-  /* Клонът „katalog“ (InvLib 2.4.85+) се обновява при всяка промяна; „main“ —
-     най-много веднъж на ден, само за по-стари инсталации. Затова е последен. */
-  {url:'https://raw.githubusercontent.com/plam4o4o-source/yavorec-katalog/main/katalog.json',label:'GitHub (main)'},
-  {url:'https://cdn.jsdelivr.net/gh/plam4o4o-source/yavorec-katalog@main/katalog.json',label:'jsDelivr (main)'}
-];
-var FT_BASE="Народно читалище „Васил Левски – 1922\" · с. Яворец, общ. Габрово";
+/* ОТКЪДЕ ИДВА КАТАЛОГЪТ (v2.4.94). Адресите се сглобяват от настройката в
+   началото на страницата (katCfg) — в самата страница няма адрес, име или
+   данни на конкретна библиотека. Клонът „katalog“ (InvLib 2.4.85+) се обновява
+   при всяка промяна; основният клон — най-много веднъж на ден, само за
+   по-стари инсталации, затова е последен. raw.githubusercontent.com изпраща
+   правилното CORS заглавие сам; jsDelivr е независим резервен път (друга
+   инфраструктура), в случай че GitHub временно има проблем. */
+function readCfg(){
+  try{
+    var el=document.getElementById('katCfg');
+    var c=JSON.parse(el?el.textContent:'{}');
+    return (c&&typeof c==='object')?c:{};
+  }catch(e){ return {}; }
+}
+var CFG=readCfg();
+/* Само букви, цифри и тирета (GitHub): нищо от настройката не може да излезе
+   от адреса на хранилището. */
+var GH_USER=/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(String(CFG.ghUser||''))?String(CFG.ghUser):'';
+var GH_REPO=/^[A-Za-z0-9._-]{1,100}$/.test(String(CFG.ghRepo||''))&&!/^\.+$/.test(String(CFG.ghRepo))?String(CFG.ghRepo):'';
+var GH_BRANCH=/^[A-Za-z0-9._\/-]{1,100}$/.test(String(CFG.ghBranch||''))&&String(CFG.ghBranch).indexOf('..')<0?String(CFG.ghBranch):'main';
+var CONFIGURED=!!(GH_USER&&GH_REPO);
+var SOURCES=[];
+if(CONFIGURED){
+  var GH_RAW='https://raw.githubusercontent.com/'+GH_USER+'/'+GH_REPO+'/';
+  var GH_CDN='https://cdn.jsdelivr.net/gh/'+GH_USER+'/'+GH_REPO+'@';
+  SOURCES=[
+    {url:GH_RAW+'katalog/katalog.json',label:'GitHub'},
+    {url:GH_CDN+'katalog/katalog.json',label:'jsDelivr (резервен път)'}
+  ];
+  if(GH_BRANCH!=='katalog'){
+    SOURCES.push({url:GH_RAW+GH_BRANCH+'/katalog.json',label:'GitHub ('+GH_BRANCH+')'});
+    SOURCES.push({url:GH_CDN+GH_BRANCH+'/katalog.json',label:'jsDelivr ('+GH_BRANCH+')'});
+  }
+}
+/* Името на библиотеката и мястото — от katalog.json (org/library, place),
+   не от страницата. Използват се в заглавието, под него и във футъра. */
+var LIB_LINE='';
+function setLibrary(j){
+  var name=String((j&&(j.org||j.library))||'').trim(), place=String((j&&j.place)||'').trim();
+  LIB_LINE=[name,place].filter(Boolean).join(' · ');
+  var el=$('katLib'); if(el)el.textContent=LIB_LINE;
+  if(name){
+    try{ document.title='Електронен каталог – '+name; }catch(e){}
+    /* Структурирани данни за търсачките — от същите полета. */
+    try{
+      var ld=document.getElementById('katLd')||document.createElement('script');
+      ld.type='application/ld+json'; ld.id='katLd';
+      ld.textContent=JSON.stringify({'@context':'https://schema.org','@type':'DataCatalog',
+        name:'Електронен каталог – '+name,url:location.href.split('#')[0],
+        provider:{'@type':'Library',name:name}}).replace(/</g,'\\u003c');
+      if(!ld.parentNode)document.head.appendChild(ld);
+    }catch(e){}
+  }
+}
 /* Дискретен кредит на софтуера — винаги последен ред във футъра, независимо
    дали finish() е успял да сложи датата на актуалност (виж по-долу). */
 var FT_POWEREDBY='<br><span class="kat-poweredby">Библиотечен софтуер: InvLib</span>';
@@ -474,9 +509,9 @@ async function boot(){
   catch(e){
     console.error('[каталог] стартирането пропадна:',e);
     try{
-      D=STATIC; SHELVES=[]; DEPTS={}; setupDynamic();
-      finish(STATIC_GEN,'<br><span style="color:#a0522d">Каталогът не можа да се зареди '+
-        '('+esc(e&&e.message?e.message:'неизвестна грешка')+') — показва се последно запазено копие.</span>'+diagHtml());
+      D=[]; SHELVES=[]; DEPTS={}; setupDynamic();
+      finish('','<span style="color:#a0522d">Каталогът не можа да се зареди '+
+        '('+esc(e&&e.message?e.message:'неизвестна грешка')+'). Презаредете страницата след малко.</span>'+diagHtml());
     }catch(e2){
       /* И резервният път се счупи — поне не оставяме въртящи се точки. */
       var host=$('katR')||document.body; /* katR е контейнерът, в който showLoading() рисува */
@@ -486,7 +521,15 @@ async function boot(){
   }
 }
 async function bootInner(){
+  if(!CONFIGURED){
+    D=[]; SHELVES=[]; DEPTS={}; setupDynamic();
+    finish('','<span style="color:#a0522d">Страницата на каталога още не е настроена: в началото ѝ попълнете '+
+      'потребителя и хранилището в GitHub (ghUser, ghRepo) — или я изведете наготово от InvLib → „Онлайн каталог“ → '+
+      '„Страница за сайта…“.</span>');
+    return;
+  }
   var j=await loadLive();
+  if(j&&j.items)setLibrary(j);
   if(j&&j.items&&j.__stale){
     /* Има кеш от по-раншен успешен fetch — показва се, но НЕ като живи данни:
        предупреждение с датата на кеша (j.generated) плюс диагностиката. */
@@ -498,7 +541,7 @@ async function bootInner(){
     finish(genStr||'—','<br><span style="color:#a0522d">Показват се кеширани данни'+whenTxt+' — свързаност с живите източници не бе възможна.</span>'+diagHtml());
   }
   else if(j&&j.items){ D=j.items; SHELVES=(j.shelves||[]); DEPTS=(j.departments&&typeof j.departments==='object')?j.departments:{}; setupDynamic(); finish((j.generated||'').split('-').reverse().join('.'),''); }
-  else{ D=STATIC; SHELVES=[]; DEPTS={}; setupDynamic(); finish(STATIC_GEN,'<br><span style="color:#a0522d">Няма връзка към живите данни в момента — показва се последно запазено копие.</span>'+diagHtml()); }
+  else{ D=[]; SHELVES=[]; DEPTS={}; setupDynamic(); finish('','<span style="color:#a0522d">Няма връзка към живите данни в момента — опитайте отново след малко.</span>'+diagHtml()); }
 }
 /* Малка, скрита по подразбиране диагностика — вижда се само когато нещо не е наред, за да може
    администраторът на сайта да разбере кой източник е отказал и защо, без да отваря конзолата. */
@@ -545,7 +588,7 @@ function clsOf(u){var c=String(u==null?'':u).charAt(0);return CLS[c]?c:'0';}
 var TILES=[
   {t:'Художествена литература',f:{razdel:'8'}},
   {t:'Детски книги',f:{otdel:'за деца'}},
-  {t:'Краезнание — Яворец и Габровско',f:{otdel:'краеведски'},c:'9'},
+  {t:'Краезнание',f:{otdel:'краеведски'},c:'9'},
   {t:'История и география',f:{razdel:'9'}},
   {t:'Природни науки и техника',f:{razdel:'56'},c:'5'},
   {t:'Изкуство и спорт',f:{razdel:'7'}},
@@ -813,7 +856,12 @@ function finish(gen,note){
      katalog.json влиза в innerHTML без екраниране. Файлът идва от хранилището
      или от кеша в браузъра — и в двата случая не е нещо, на което страницата
      бива да се доверява сляпо. */
-  $('katFt').innerHTML=FT_BASE+'<br>Каталогът е актуален към '+esc(gen)+' · '+D.length+' записа'+note+FT_POWEREDBY;
+  /* Без дата (няма данни) — без ред „актуален към“; бележката казва защо. */
+  note=String(note||'').replace(/^<br>/,'');
+  $('katFt').innerHTML=(LIB_LINE?esc(LIB_LINE)+'<br>':'')
+    +(gen?'Каталогът е актуален към '+esc(gen)+' · '+D.length+' записа'+(note?'<br>':''):'')
+    +note+FT_POWEREDBY;
+  $('katFt').setAttribute('data-done','1');
   /* Анимацията се маха — виж showLoading(). */
   $('katR').innerHTML='';
   $('katRes').classList.remove('kat-busy');

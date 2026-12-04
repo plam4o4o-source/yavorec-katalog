@@ -187,7 +187,9 @@ test('З7 — публичната страница: „дата“ от кеш�
   const E = require('./helpers/e2e-app');
   const open = async (generated) => {
     const cache = JSON.stringify({ generated, items: [{ inv: 1, t: 'Под игото', a: 'Вазов, Иван', av: 1, v: 'книга', l: 'български', o: 'за възрастни', u: '8', d: '2020-01-01' }] });
-    const dom = new JSDOM(fs.readFileSync(path.join(APP, '..', 'site', 'page-katalog.html'), 'utf8'), {
+    const page = fs.readFileSync(path.join(APP, '..', 'site', 'page-katalog.html'), 'utf8')
+      .replace(/(<script type="application\/json" id="katCfg">)[\s\S]*?(<\/script>)/, '$1{"ghUser":"biblioteka","ghRepo":"katalog"}$2');
+    const dom = new JSDOM(page, {
       runScripts: 'dangerously', url: 'https://localhost/', pretendToBeVisual: true,
       beforeParse(w) {
         Object.defineProperty(w, 'localStorage', { value: { getItem: (k) => (k === 'katalog_cache' ? cache : null), setItem: () => {}, removeItem: () => {} }, configurable: true });

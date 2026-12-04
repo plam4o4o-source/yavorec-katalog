@@ -28,7 +28,7 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
      корелирана подзаявка на ред. Вж. дългия коментар при EXPORT_SELECT. */
   const {
     getDb, run, logAudit, dialog, getMainWindow, fs, path, execFile,
-    csvCell, flushCatalogWrite, buildCatalogPayload, catalogJsonText
+    csvCell, flushCatalogWrite, buildCatalogPayload, catalogJsonText, app
   } = deps;
   /* Последният опит за запис на katalog.json (v2.4.69, К3) — виж
      CATALOG_LAST_WRITE в main.js. Изрична зависимост, ако е подадена; иначе
@@ -1311,6 +1311,25 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
       return { ok: true, data: { path: filePath, count: books.length, excluded: exportExcludedCount() } };
     } catch (err) { return { ok: false, error: err.message }; }
   });
+  /* Страницата за сайта (v2.4.94) — общият шаблон с попълнени адрес на
+     хранилището и заглавие. Виж katalog-page.js. */
+  ipcMain.handle('catalog:exportPage', /** @returns {IpcAsyncReply<'catalog:exportPage'>} */ async () => {
+    try {
+      const { buildKatalogPage, templatePath } = require('../katalog-page');
+      const s = getDb().prepare('SELECT gh_user, gh_repo, gh_branch, org, lib_name FROM settings WHERE id = 1').get() || {};
+      const html = buildKatalogPage(fs.readFileSync(templatePath(app), 'utf8'), s);   // проверява настройките преди диалога
+      const { canceled, filePath } = await dialog.showSaveDialog(getMainWindow(), {
+        title: 'Страница на онлайн каталога за сайта',
+        defaultPath: 'page-katalog.html',
+        filters: [{ name: 'HTML', extensions: ['html'] }]
+      });
+      if (canceled || !filePath) return { ok: false, error: 'Отказано от потребителя.' };
+      fs.writeFileSync(filePath, html, 'utf8');
+      logAudit('Онлайн каталог', 'изведена страница за сайта (' + s.gh_user + '/' + s.gh_repo + '): ' + filePath);
+      return { ok: true, data: { path: filePath, ghUser: String(s.gh_user || '').trim(), ghRepo: String(s.gh_repo || '').trim() } };
+    } catch (err) { return { ok: false, error: err.message }; }
+  });
+
   ipcMain.handle('catalog:exportDc', /** @returns {IpcAsyncReply<'catalog:exportDc'>} */ async () => {
     try {
       const { canceled, filePath } = await dialog.showSaveDialog(getMainWindow(), {

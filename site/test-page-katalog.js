@@ -12,7 +12,7 @@
  * сценария:
  *   (д) повреден (частично записан) JSON в localStorage кеша — проверява, че
  *       JSON.parse грешката е уловена (try/catch в loadLive()) и страницата
- *       пада обратно на STATIC масива, БЕЗ необработено изключение;
+ *       показва съобщение „няма връзка“ (вграден демо списък от v2.4.94 няма), БЕЗ необработено изключение;
  *   (е) диагностиката (LOG/diagHtml) различава HTTP статус от timeout от
  *       мрежова/CORS грешка, поотделно за всеки от двата източника.
  *
@@ -42,10 +42,16 @@ try {
 }
 
 const targetPath = process.argv[2] || path.join(__dirname, 'page-katalog.html');
-const html = fs.readFileSync(targetPath, 'utf8');
+/* v2.4.94: страницата е общ шаблон без адрес на конкретна библиотека — тестът
+   я настройва така, както го прави InvLib („Страница за сайта…“). */
+function configured(html, cfg) {
+  return html.replace(/(<script type="application\/json" id="katCfg">)[\s\S]*?(<\/script>)/,
+    (m, a, b) => a + JSON.stringify(Object.assign({ ghUser: 'biblioteka', ghRepo: 'katalog', ghBranch: 'main' }, cfg || {})) + b);
+}
+const html = configured(fs.readFileSync(targetPath, 'utf8'));
 
-const GITHUB_URL = 'https://raw.githubusercontent.com/plam4o4o-source/yavorec-katalog/katalog/katalog.json';
-const JSDELIVR_URL = 'https://cdn.jsdelivr.net/gh/plam4o4o-source/yavorec-katalog@katalog/katalog.json';
+const GITHUB_URL = 'https://raw.githubusercontent.com/biblioteka/katalog/katalog/katalog.json';
+const JSDELIVR_URL = 'https://cdn.jsdelivr.net/gh/biblioteka/katalog@katalog/katalog.json';
 
 function jsonResponse(obj, ok, status) {
   return Promise.resolve({
@@ -178,7 +184,9 @@ async function runScenario(name, opts) {
     var iv = setInterval(function () {
       waited += 20;
       var ft = w.document.getElementById('katFt');
-      if (ft && ft.innerHTML && ft.innerHTML.indexOf('Каталогът е актуален') !== -1) {
+      /* data-done: finish() е минал — и при успех, и когато данни няма (v2.4.94: вече
+         без вградения демо списък и без ред „актуален към“). */
+      if (ft && ft.getAttribute('data-done') === '1') {
         clearInterval(iv);
         resolve();
       } else if (waited > (opts.waitMs || 8000)) {

@@ -133,6 +133,12 @@ async function renderCatalog() {
       Клонът <b>${esc(status.ghBranch || 'main')}</b> получава копие <b>веднъж дневно</b>
       (<code style="word-break:break-all">${esc(status.rawUrlMain || '')}</code>) — ако сайтът ви още чете оттам,
       сменете адреса в страницата на каталога с горния, иначе наличността на сайта ще изостава с до един ден.` : ''}</div>
+      ${/* v2.4.94: страницата на сайта е общ шаблон без данни на конкретна библиотека —
+            програмата я извежда с попълнени потребител/хранилище/клон отгоре. */''}
+      <div class="toolbar" style="margin-top:10px"><button class="btn" onclick="exportKatalogPage()">Страница за сайта…</button></div>
+      <div class="hint">Записва страницата на онлайн каталога (HTML) с вече попълнени хранилище и клон отгоре.
+      Поставете съдържанието ѝ в редактора на сайта (напр. uCoz → Page Editor). Името на библиотеката и книгите
+      страницата чете от каталога, тоест при смяна на името не е нужно да се поставя отново — само при смяна на хранилището.</div>
     </div>
 
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Витрини в каталога</h3>
@@ -418,6 +424,13 @@ async function catalogGitPublishNow() {
   renderCatalog();
 }
 window.catalogGitPublishNow = catalogGitPublishNow;
+async function exportKatalogPage() {
+  const r = await window.api.catalog.exportPage();
+  if (!r || !r.ok) { if (r && r.error && !/Отказано от потребителя/.test(r.error)) toast(r.error, 'err'); return; }
+  toast('Страницата е записана: ' + r.data.path + '. Поставете я в редактора на сайта — тя чете каталога от '
+    + r.data.ghUser + '/' + r.data.ghRepo + '.', 'ok');
+}
+window.exportKatalogPage = exportKatalogPage;
 async function saveGhSettings() {
   const d = formData('#ghF');
   await call(window.api.catalog.updateGh(d), 'Настройките за GitHub са записани.');

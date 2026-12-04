@@ -1125,6 +1125,8 @@ interface IpcContract {
   'catalog:export': { args: []; result: string };
   'catalog:exportCsv': { args: []; result: string };
   'catalog:exportDc': { args: []; result: { path: string; count: number; excluded: number } };
+  /** Страницата на онлайн каталога за сайта — общият шаблон с попълнени хранилище и заглавие (v2.4.94). */
+  'catalog:exportPage': { args: []; result: { path: string; ghUser: string; ghRepo: string } };
   'catalog:exportMarc': { args: []; result: { path: string; count: number; excluded: number } };
   /** Без данни; `committed` — имало ли е промяна за публикуване; `branch` — къде е публикувано (v2.4.85). */
   'catalog:gitPublishNow': { args: []; result: void; extra: { committed: boolean; branch?: string } };
