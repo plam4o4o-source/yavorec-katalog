@@ -547,7 +547,7 @@ test('31: main.js — видът на промяната стига до пуб�
   assert.ok(w.indexOf('moveWrittenKindsToPublish();') > 0
     && w.indexOf('moveWrittenKindsToPublish();') < w.indexOf('return noteCatalogWrite({ written: true'),
     'writeCatalogIfConfigured трябва да прехвърля видовете точно преди успешния отговор');
-  assert.match(MAIN_SRC, /catalogJsonText, catalogChanges\s*\}\);/, 'main.js не подава catalogChanges на handlers/catalog.js');
+  assert.match(MAIN_SRC, /catalogJsonText, catalogChanges(, app)?\s*\}\);/, 'main.js не подава catalogChanges на handlers/catalog.js');
 });
 
 test('30: ci.yml не се пуска за клона `katalog`, нито за push само на katalog.json', () => {
