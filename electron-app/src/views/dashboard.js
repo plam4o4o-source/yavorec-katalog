@@ -258,7 +258,7 @@ async function renderDash() {
       </div>
     </div>
 
-    ${modern ? `<div id="dashYear" class="grid g3 dashGrid dashYear" style="margin-top:16px" aria-live="polite"></div>` : ''}
+    ${modern ? `<div id="dashYear" class="grid g3 dashGrid" style="margin-top:16px" aria-live="polite"></div>` : ''}
 
     ${r.fundCount === 0 ? `<div class="note w" style="margin-top:18px"><b>Първи стъпки.</b>
     1) Попълнете <a href="#setup">Настройки</a> — име на библиотеката, ръководител, комисия и начален инвентарен номер.
