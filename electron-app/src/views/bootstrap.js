@@ -65,7 +65,9 @@ async function route() {
   if (v) {
     if (v.getAnimations) v.getAnimations().forEach(a => a.cancel());
     v.classList.add('viewIn');
-    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Намалено движение в Windows ИЛИ „Анимации: изключени“ в „Външен вид“ (етап 3).
+    const reduced = typeof window.motionOff === 'function' ? window.motionOff()
+      : typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (typeof v.animate === 'function' && !reduced) {
       v.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
     }

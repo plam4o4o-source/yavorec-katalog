@@ -124,7 +124,9 @@ async function renderDash() {
   const invBehind = !invDone && pct < elapsedPct - 10;
   const invLeft = Math.max(0, r.inventoryTarget - r.inventoryScannedYear);
   const perMonth = Math.ceil(invLeft / Math.max(1, Math.round(daysLeft / 30)));
+  const modern = dashModern();
   $('#view').innerHTML = `
+    ${modern ? dashHeroHtml(r) : ''}
     <div class="card dashScan">
       <div class="dashScan-l">
         <h3 style="margin:0 0 2px">Бързо търсене / сканиране</h3>
@@ -256,6 +258,8 @@ async function renderDash() {
       </div>
     </div>
 
+    ${modern ? `<div id="dashYear" class="grid g3 dashGrid" style="margin-top:16px" aria-live="polite"></div>` : ''}
+
     ${r.fundCount === 0 ? `<div class="note w" style="margin-top:18px"><b>Първи стъпки.</b>
     1) Попълнете <a href="#setup">Настройки</a> — име на библиотеката, ръководител, комисия и начален инвентарен номер.
     2) Заведете партида в <a href="#acq">Постъпления</a> (чл. 14).
@@ -276,7 +280,82 @@ async function renderDash() {
      веднага. Мълчи, когато числата се връзват. */
   dashFundCheck();
   dashMzsOverdue();
+  if (modern) dashYearCards(r.year);
 }
+/* НОВОТО ТАБЛО (етап 4 от новата визуална система) — само в новите стилове.
+   Класическият стил пази таблото точно такова, каквото е. Добавките ползват
+   САМО съществуващите заявки (dashboard:full и stats:report) — нито базата,
+   нито връзката с main процеса се пипат. */
+function dashModern() {
+  return document.documentElement.dataset.shape === 'modern';
+}
+/** Поздрав, дата и състояние на деня — горе, преди всичко останало.
+ *  @param {any} r */
+function dashHeroHtml(r) {
+  const now = new Date(), h = now.getHours();
+  const hello = h < 11 ? 'Добро утро' : h < 18 ? 'Добър ден' : 'Добър вечер';
+  let date = '';
+  try { date = now.toLocaleDateString('bg-BG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { date = bg(today()); }
+  const s = SETTINGS_CACHE || {};
+  const lib = [s.lib_name || s.org || '', s.place || ''].filter(Boolean).join(' · ');
+  const closed = r.today && r.today.isTodayOpen === false;
+  return `<div class="dashHero">
+      <div class="dashHero-l">
+        <div class="dashHero-hi">${esc(hello)}!</div>
+        <div class="dashHero-date">${esc(date)}${lib ? ' · ' + esc(lib) : ''}</div>
+      </div>
+      <div class="dashHero-r">
+        <span class="badge ${closed ? 'warn' : 'ok'}">${closed ? 'затворен ден' : 'работен ден'}</span>
+        ${r.overdueCount ? `<a class="dashHero-chip warn" href="#over">${pl(r.overdueCount, 'просрочено заемане', 'просрочени заемания')}</a>` : ''}
+        ${r.holdsReady ? `<a class="dashHero-chip" href="#circ">${pl(r.holdsReady, 'заделена книга чака', 'заделени книги чакат')}</a>` : ''}
+      </div>
+    </div>`;
+}
+/* „Годината в цифри“ — трите неща от годишната справка, които се гледат и през
+   годината: най-четените документи, дали книгите се връщат навреме и как е
+   разпределен фондът. Зарежда се СЛЕД изчертаването и без await, като
+   проверката на фонда, за да не бави таблото; при грешка редът просто остава
+   празен (справката си има свой екран със съобщение). */
+/** @param {string|number} year */
+async function dashYearCards(year) {
+  if (!window.api.stats || !window.api.stats.report) return;
+  const res = await window.api.stats.report(year);
+  const box = $('#dashYear');
+  if (!box || !res || !res.ok || !res.data) return;
+  const r = res.data;
+  const ret = (r.returnedOnTime || 0) + (r.returnedLate || 0);
+  const onTime = ret ? Math.round(r.returnedOnTime / ret * 100) : 0;
+  const deps = (r.fundByDepartment || []).slice(0, 5);
+  const max = Math.max(1, ...deps.map(([, v]) => v));
+  const top = (r.topLoans || []).slice(0, 5);
+  box.innerHTML = `
+    <div class="card"><h3 style="margin-top:0">Най-четени през ${esc(String(r.year))}</h3>
+      ${top.length ? top.map((t, i) => `<div class="rankRow">
+        <span class="rankNo">${i + 1}</span>
+        <span class="rankTitle" title="${esc(t.title)}${t.author ? ' — ' + esc(t.author) : ''}">${esc(t.title)}${t.author ? ` <span class="hint">· ${esc(t.author)}</span>` : ''}</span>
+        <span class="rankVal">${t.n}</span></div>`).join('')
+      : '<div class="empty"><p>Още няма заемания тази година.</p></div>'}
+    </div>
+    <div class="card"><h3 style="margin-top:0">Връщане в срок</h3>
+      ${ret ? `<div class="dashRing">${ringSvg(onTime, 'върнати в срок')}
+        <div class="statRows" style="flex:1">
+          <div><span>Върнати в срок</span><b>${r.returnedOnTime}</b></div>
+          <div><span>Върнати със забава</span><b>${r.returnedLate}</b></div>
+        </div></div>
+        <div class="hint" style="margin-top:8px">Връщанията през ${esc(String(r.year))} г. Подробно — в
+          <a href="#stats">Справки и статистика</a>.</div>`
+      : '<div class="empty"><p>Още няма върнати документи тази година.</p></div>'}
+    </div>
+    <div class="card"><h3 style="margin-top:0">Фондът по отдели</h3>
+      ${deps.length ? deps.map(([k, v]) => `<div class="chartRow">
+        <div class="cr-top"><span class="cr-k">${esc(k || '—')}</span>
+          <span class="cr-v"><b>${Number(v).toLocaleString('bg-BG')}</b> · ${r.fundCount ? Math.round(v / r.fundCount * 100) : 0}%</span></div>
+        <div class="chartTrack"><div class="chartFill" style="width:${Math.max(2, v / max * 100)}%"></div></div>
+      </div>`).join('')
+      : '<div class="empty"><p>Във фонда още няма документи.</p></div>'}
+    </div>`;
+}
+window.dashYearCards = dashYearCards;
 /* Съгласуването на фондовите числа (v2.4.57). Показва се на таблото — екранът,
    който се гледа всеки ден — само когато има какво да се каже. Дотук нямаше
    НИТО ЕДНО място, което да сравни две от дванайсетте фондови числа: разминаване

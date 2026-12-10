@@ -142,9 +142,45 @@ window.FUND_START_HTML = FUND_START_HTML;
 function booksFundEmpty() {
   return !String(BOOKS_QUERY || '').trim() && !BOOKS_FILTER_DEPT && !BOOKS_FILTER_CAT;
 }
+/* ИЗГЛЕД „ПЛОЧКИ“ (етап 5 от новата визуална система) — само в новите стилове.
+   Не е втори списък: това са СЪЩИТЕ редове на същата таблица, подредени от
+   стила като карти (table.bkTiles в style.css). Така порциите, „Покажи още“,
+   отметките, груповата редакция и менюто „⋯“ работят без нито един отделен
+   код. Без корици: горната ивица на картата е оцветена по главния клас на УДК.
+   Изборът се помни само на този компютър. */
+const BOOKS_VIEW_KEY = 'invlib.booksView';
+/** @type {string|null} */ let BOOKS_VIEW_MEM = null;
+function booksViewPref() {
+  if (BOOKS_VIEW_MEM) return BOOKS_VIEW_MEM;
+  let v = null;
+  try { v = window.localStorage.getItem(BOOKS_VIEW_KEY); } catch (e) { v = null; }
+  return v === 'tiles' ? 'tiles' : 'table';
+}
+function booksTiles() {
+  return document.documentElement.dataset.shape === 'modern' && booksViewPref() === 'tiles';
+}
+/** @param {string} v */
+function setBooksView(v) {
+  const val = v === 'tiles' ? 'tiles' : 'table';
+  BOOKS_VIEW_MEM = val;
+  try { window.localStorage.setItem(BOOKS_VIEW_KEY, val); } catch (e) { /* без хранилище — до затваряне */ }
+  const t = $('#view table.bkTable');
+  if (t) t.classList.toggle('bkTiles', booksTiles());
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#view .bkViewSeg button[data-val]')).forEach(b => {
+    const on = b.dataset.val === val;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+window.setBooksView = setBooksView;
+/** Главният клас на УДК (първата цифра) — за цвета на плочката. @param {any} b */
+function booksUdkClass(b) {
+  const m = String((b && b.udk) || '').match(/^\s*(\d)/);
+  return m ? m[1] : '';
+}
 function booksRowsHtml(shown) {
   return shown.length ? shown.map(b => `
-    <tr data-id="${b.id}">
+    <tr data-id="${b.id}" data-cls="${booksUdkClass(b)}">
       <td><input type="checkbox" class="bkChk" data-id="${b.id}" aria-label="${b.inv_number != null && b.inv_number !== '' ? 'Избери инв. № ' + esc(String(b.inv_number)) : 'Избери: ' + esc(String(b.title || 'документ без заглавие'))}" onchange="toggleBookSel(${b.id},this.checked)" ${BOOKS_SELECTED.has(b.id) ? 'checked' : ''}></td>
       <td class="num">${b.inv_number ?? ''}</td>
       <td>${esc(b.title)}${b.series ? ` <span class="hint">— ${esc(b.series)}${b.series_no ? ', ' + esc(b.series_no) : ''}</span>` : ''}</td>
@@ -347,8 +383,11 @@ async function renderBooks() {
       <button class="btn" id="bulkBtn" onclick="openBulkEdit()" ${n ? '' : 'disabled'}>Групова редакция…</button>
       <button class="btn" id="bulkShelfBtn" onclick="bulkAddToShelf()" ${n ? '' : 'disabled'}
         title="Добавя маркираните документи в тематична витрина на онлайн каталога">Във витрина…</button>
+      ${document.documentElement.dataset.shape === 'modern' ? `<span class="uiPrefSeg bkViewSeg" role="group" aria-label="Изглед на списъка">${
+        [['table', 'Таблица'], ['tiles', 'Плочки']].map(([v, t]) => `<button type="button" data-val="${v}" class="${booksViewPref() === v ? 'on' : ''}"
+          aria-pressed="${booksViewPref() === v}" onclick="setBooksView('${v}')">${t}</button>`).join('')}</span>` : ''}
     </div>
-    <div class="wrap"><table class="ledger">
+    <div class="wrap bkWrap"><table class="ledger bkTable${booksTiles() ? ' bkTiles' : ''}">
       <thead><tr><th style="width:26px"><input type="checkbox" id="chkAll" aria-label="Избери всички намерени" onchange="toggleBookSelAll(this.checked)"
         ${!BOOKS_WINDOWED && filtered.length && filtered.every(b => BOOKS_SELECTED.has(b.id)) ? 'checked' : ''}></th>
         <th>Инв. №</th><th>Заглавие</th><th>Автор</th><th title="Сигнатурата; ако полето е празно — УДК и авторски знак">Сигнатура</th><th>Категория</th><th>Отдел</th><th>Год.</th><th>Състояние</th><th>Наличност</th>

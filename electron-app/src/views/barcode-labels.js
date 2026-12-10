@@ -83,7 +83,7 @@ async function renderLabels() {
         </div>
         <div class="toolbar"><button class="btn pri" onclick="printLabelsRange()">Печат на диапазон</button>
         <button class="btn" onclick="printLabelsAll()">Всички</button></div>
-        <div style="margin-top:10px;width:170px;border:1px solid var(--rule2);background:#fff;padding:8px 6px;text-align:center">
+        <div class="paperSheet" style="margin-top:10px;width:170px;border:1px solid var(--rule2);background:#fff;padding:8px 6px;text-align:center">
           ${lblCard({ barcode: '1', inv_number: 1, call_number: 'В-15/ВАЗ' })}
         </div>
         <div class="hint" style="margin-top:6px">Пример за оформлението.</div>
@@ -113,7 +113,7 @@ async function renderLabels() {
       </div>
       <div class="toolbar"><button class="btn pri" onclick="printSignatureLabelsRange()">Печат на диапазон</button>
       <button class="btn" onclick="printSignatureLabelsAll()">Всички</button></div>
-      <div style="margin-top:10px;width:170px;border:1px solid var(--rule2);background:#fff;padding:8px 6px;text-align:center">
+      <div class="paperSheet" style="margin-top:10px;width:170px;border:1px solid var(--rule2);background:#fff;padding:8px 6px;text-align:center">
         ${sigLblCard({ udk: '821.163.2-31', author_mark: 'В-15', inv_number: 1, barcode: '1' })}
       </div>
       <div class="hint" style="margin-top:6px">Пример за оформлението.</div>
@@ -121,7 +121,7 @@ async function renderLabels() {
 
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Проверка на четеца</h3>
       <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
-        <div style="width:200px;border:1px solid var(--rule2);background:#fff;padding:9px;text-align:center">
+        <div class="paperSheet" style="width:200px;border:1px solid var(--rule2);background:#fff;padding:9px;text-align:center">
           ${code39svg('TEST-123', 170, 48)}<div style="font-size:11px;margin-top:3px">TEST-123</div>
         </div>
         <div style="flex:1;min-width:240px">

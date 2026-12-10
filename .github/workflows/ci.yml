@@ -349,6 +349,7 @@ jobs:
             test/pechat-v2469.test.js test/pechat-v2471.test.js test/pechat-v2471-podpisi.test.js \
             test/pechat-v2487.test.js test/kraeved-v2469.test.js test/izvestiya-v2486.test.js \
             test/raboten-den-chromium.test.js test/samozarezhdane-chromium.test.js test/docs-v2471.test.js \
+            test/temi-chromium.test.js \
             | tee /tmp/test-chromium.tap
 
       - name: Нито един тест не е пропуснат заради липсващ инструмент

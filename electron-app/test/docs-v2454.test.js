@@ -384,7 +384,7 @@ test('рамката на всяко поле за писане и избор п
   const base = varsAt(CSS.indexOf(':root{'));
   const themes = { 1: base };
   for (const m of CSS.matchAll(/html\[data-theme="(\d)"\]\{/g)) themes[m[1]] = Object.assign({}, base, varsAt(m.index));
-  assert.equal(Object.keys(themes).length, 7);
+  assert.equal(Object.keys(themes).length, 9);
   for (const [id, v] of Object.entries(themes)) {
     assert.ok(v.field, `тема ${id} няма --field`);
     for (const bg of ['#FFFFFF', v.paper, v.paper2, v.paper3]) {

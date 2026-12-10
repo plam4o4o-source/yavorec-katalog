@@ -11,6 +11,60 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.95
+
+**BG:** **Нова визуална система: четири стила, тъмна тема, лични настройки за размер и анимации,
+ново табло и изглед „Плочки“ в „Книги“.** Версията на базата не се вдига; структурата на базата,
+записите, инвентарните номера, вносът и износът, резервните копия и връзката с main процеса не са
+пипани.
+
+- **„Настройки“ → „Програма“ → „Външен вид“: четири стила** — карти с умалено копие на екрана,
+  описание, бутон „Избери“ и отметка „✓ Избрана“. Изборът се прилага веднага, без да се губи
+  написаното в другите раздели, и се пази в базата (важи за всички компютри при споделена база).
+  - **Класическа** — досегашният вид и седемте му цветови гами. Съществуващите инсталации остават
+    на него и на досегашната си гама; картата „Класическа“ връща гамата отпреди пробата.
+  - **Модерна светла** (тема 8) — виолетово-сини акценти, заоблени карти, меки сенки, безсерифен шрифт.
+  - **Тъмна** (тема 9) — тъмна хартия, светло мастило, тъмни родни контроли. Печатът, прегледът преди
+    печат и мострите на етикети и карти остават бели с тъмно мастило.
+  - **Системна** — всеки компютър следва светлия/тъмния режим на Windows и сменя на живо.
+- **„На този компютър“** (не в базата): размер на интерфейса (Компактен/Стандартен/Просторен), размер
+  на текста (Нормален/Едър/Много едър) и анимации (включени/изключени).
+- **Ново табло в новите стилове:** приветствена лента (поздрав, дата, работен/затворен ден, бързи
+  връзки) и ред „Годината в цифри“ — най-четени, връщане в срок, фондът по отдели — от същите данни
+  като „Справки и статистика“. Класическото табло е непроменено.
+- **„Книги“ → „Таблица / Плочки“** в новите стилове: същите документи като карти с ивица в цвета на
+  главния клас по УДК (без корици и без картинки отвън); отметките, груповата редакция и менюто „⋯“
+  работят и там.
+- **Под капака:** формата на новите стилове е отделена от цветовете (`html[data-shape="modern"]`) и
+  е изцяло под `:where(...)` и само за екрана — не надделява над по-специфичните правила и не стига до
+  печата. Наръчникът (1.5) е обновен.
+
+**Проверено:** `npm run test:all` минава; `node --test` — **2616 теста, 0 неуспешни** (преди: 2593).
+Нов тест в истински Chromium `test/temi-chromium.test.js` (и в CI): контрастът по WCAG AA на всеки
+видим текст по всичките 24 екрана, 15 прозореца и известията за „Модерна светла“ и „Тъмна“, белият
+печат в тъмната тема, „Системна“ при смяна на режима, размерът и текстът, изключените анимации и
+плочките. Нов `test/stil-moderna.test.js` (22 теста): правилата на формата, контрастът на градиентите
+и на тъмната палитра, поправените места с бял фон, картите в „Външен вид“, личните настройки, таблото
+и плочките. Контролна проба: премахната поправка за тъмната тема → тестът пада с 1,03:1.
+
+**EN:** **New visual system: four styles, a dark theme, per-computer size and motion settings, a new
+dashboard and a "Tiles" view in Books.** No database schema change; records, inventory numbers,
+import/export, backups and the main-process API are untouched.
+
+- **Settings → Program → Appearance: four styles** with preview cards. **Classic** keeps the current
+  look and its seven colour palettes (existing installs stay on it); **Modern Light** (theme 8);
+  **Dark** (theme 9) — printing, print preview, labels and reader cards stay white; **System** follows
+  the Windows light/dark mode live.
+- **On this computer** (not stored in the database): interface density, text size and animations.
+- **New dashboard in the new styles:** a welcome bar and a "Year in numbers" row (most read, on-time
+  returns, fund by department) from the existing statistics query. The classic dashboard is unchanged.
+- **Books → Table / Tiles** in the new styles: the same rows as cards, coloured by the main UDC class
+  (no covers, no remote images); selection, bulk edit and the row menu keep working.
+
+**Tested:** `npm run test:all` passes; **2616 tests, 0 failures** (was 2593), including a new real
+Chromium test that checks WCAG AA contrast of every visible text on all 24 screens, 15 dialogs and the
+toasts for both new themes.
+
 ## v2.4.94
 
 **BG:** **Страницата на онлайн каталога е обща за всички библиотеки.** Версията на базата не се

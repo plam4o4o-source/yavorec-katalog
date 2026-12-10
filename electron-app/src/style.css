@@ -102,6 +102,42 @@ html[data-theme="7"]{ /* InvLib — новата визуална идентич
   --brass:#0A8285; --brassL:#4DD0D2; --brassD:#065456;
   --field:#808B96;
 }
+html[data-theme="8"]{ /* Модерна светла (етап 1 от новата визуална система).
+  За разлика от темите 1–7 това не е само цветова гама: заедно с цветовете тук
+  вървят и правилата за модерната форма в края на файла (заоблени карти, меки
+  сенки, безсерифни заглавия) под html[data-shape="modern"]. Цветовете минават
+  през същите прагове като останалите теми (test/fixes-theme-contrast.test.js):
+  #fff върху --brass, --brassD върху хартията, --spine текст върху --brassL,
+  текстът в лентата върху --spine, --field като рамка на поле. */
+  --paper:#F4F5FB; --paper2:#FFFFFF; --paper3:#EEF0FA; --rule:#E4E7F2; --rule2:#CFD4E6;
+  --ink:#161A2E; --ink2:#474E69; --ink3:#5A6180;
+  --spine:#17153B; --spine2:#1F1C4D; --spine3:#322E6B;
+  --brass:#5B45E0; --brassL:#B7A9FF; --brassD:#4330B8;
+  --field:#7D85A0;
+  --sh:0 1px 2px rgba(22,26,46,.05),0 14px 32px -18px rgba(60,52,160,.28);
+  /* Двата края на градиента на основния бутон (и при посочване) — бял текст
+     върху всеки от тях е поне 4,9:1 (test/stil-moderna.test.js). */
+  --priA:#6A52F2; --priB:#4664EA; --priHA:#5B45E0; --priHB:#3A56D4;
+}
+html[data-theme="9"]{ /* Тъмна (етап 2 от новата визуална система).
+  Тъмна хартия, светло мастило. Носи модерната форма (data-shape="modern").
+  Тук --brassD е СВЕТЛИЯТ тон, защото се ползва като цвят на текст и пръстен
+  на фокуса върху хартията; за фон под бял текст остава --brass. Местата, където
+  основният стил слага бял текст върху --brassD или --red, са поправени в края
+  на файла. Праговете (бял текст върху --brass, --brassD върху хартията,
+  --spine върху --brassL, текстът в лентата, --field) са същите като при
+  светлите теми — виж test/fixes-theme-contrast.test.js и test/stil-tamna.test.js. */
+  color-scheme:dark;
+  --paper:#0E1322; --paper2:#161C30; --paper3:#1E2640; --rule:#283152; --rule2:#39446B;
+  --ink:#E9ECF8; --ink2:#B6BEDA; --ink3:#99A2C2;
+  --spine:#090D19; --spine2:#101628; --spine3:#222B48;
+  --brass:#6352E6; --brassL:#B3A7FF; --brassD:#A99DFF;
+  --red:#FF7B74; --redL:#3B1B22; --green:#5FD39A; --greenL:#12301F; --amber:#F2B95C; --amberL:#3A2C12;
+  --field:#7F8AB0;
+  --inputBg:#111729; --dangerBg:#C2413B;
+  --sh:0 1px 2px rgba(0,0,0,.4),0 18px 36px -20px rgba(0,0,0,.8);
+  --priA:#6857EC; --priB:#4A62D8; --priHA:#5544D6; --priHB:#3F55C4;
+}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;height:100%}
 body{
@@ -1838,3 +1874,327 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
    поправка. Различава се на пръв поглед от поле за писане, иначе библиотекарката
    пробва да го смени и не разбира защо не става. */
 .field input[readonly]{background:var(--paper3); color:var(--ink2); cursor:default}
+
+/* ---------- Модерната форма (стилове „Модерна светла“ и „Тъмна“) ----------
+   Цветовете на всяка тема са в нейния блок html[data-theme="N"] горе; тук е
+   онова, което прави стила различен, а не само друга гама. applyTheme() в
+   core.js слага html[data-shape="modern"] на всяка тема със стил, различен от
+   класическия. Три правила при писането:
+   1) Всичко е под :where(...) — обвивката не добавя тежест, тоест всяко правило
+      тук е точно толкова силно, колкото основното, което замества, и печели само
+      защото стои по-късно. По-специфичните правила за отделни регистри
+      (.ibTable, .readersTable…) продължават да важат.
+   2) Обхватът е „всичко в body освен #printPreview“: прегледът преди печат
+      показва листа такъв, какъвто ще излезе, и не бива да следва стила.
+   3) Само @media screen — на хартия документите излизат точно както досега.
+   Цветовете тук са само през променливите на темата (никакъв зашит цвят), за
+   да важат еднакво за светлата и за тъмната тема. */
+@media screen{
+  :where(html[data-shape="modern"] body > :not(#printPreview)){
+    --sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;
+    --serif:var(--sans);
+  }
+  /* Официалните документи и читателските карти пазят серифния шрифт и в
+     прегледите вътре в програмата — така изглеждат и на листа. */
+  :where(html[data-shape="modern"]) :is(.pdoc,.rcard){--serif:Georgia,'Times New Roman',serif}
+  :where(html[data-shape="modern"]) #rail{border-right:1px solid var(--spine3)}
+  :where(html[data-shape="modern"]) #nav a{border-radius:10px}
+  :where(html[data-shape="modern"]) #topbar{padding:18px 32px 14px; box-shadow:none}
+  :where(html[data-shape="modern"]) #topbar h1{font-weight:700; font-size:24px; letter-spacing:-.01em}
+  :where(html[data-shape="modern"]) #topbar h1::after{display:none}
+  :where(html[data-shape="modern"]) #view{padding:24px 32px 44px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .card{border-radius:16px; padding:20px 22px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .wrap{border-radius:16px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .kpi{border-left-width:1px; border-radius:16px; padding:18px 20px; gap:16px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .kpi-ico{
+    width:46px; height:46px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    opacity:1; background:color-mix(in srgb, var(--brass) 12%, var(--paper2));
+  }
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .kpi.warn .kpi-ico{background:var(--redL)}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .kpi.ok .kpi-ico{background:var(--greenL)}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .kpi-num{font-size:28px; letter-spacing:-.02em}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .btn{border-radius:10px; padding:9px 16px; font-weight:500}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .btn.sm{border-radius:8px; padding:5px 11px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .btn.pri{
+    background:linear-gradient(135deg,var(--priA),var(--priB)); border-color:transparent;
+    box-shadow:0 6px 16px -8px var(--brass);
+  }
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .btn.pri:hover{background:linear-gradient(135deg,var(--priHA),var(--priHB))}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger th{
+    padding:12px 14px; letter-spacing:.07em; border-bottom:1px solid var(--rule);
+    background:color-mix(in srgb, var(--paper3) 50%, var(--paper2));
+  }
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger td{padding:11px 14px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger tbody tr:nth-child(even){background:transparent}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger tbody tr:nth-child(even) td.actsCell{background:var(--paper2)}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger tbody tr:hover{background:color-mix(in srgb, var(--brass) 7%, var(--paper2))}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) table.ledger tbody tr:hover td.actsCell{background:color-mix(in srgb, var(--brass) 7%, var(--paper2))}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .badge{border-radius:999px; padding:3px 10px; font-weight:600; font-size:11.5px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) :is(.field input, .field select, .field textarea, .toolbar select, .toolbar input[type=text], .toolbar input[type=search]){border-radius:10px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .note{border-radius:0 12px 12px 0}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) input.scan{border-radius:12px}
+  :where(html[data-shape="modern"] body > :not(#printPreview)) .modal{border-radius:18px; border-top:0}
+}
+
+/* ---------- Модерна светла (тема 8): каквото не е в променливите ---------- */
+@media screen{
+  :where(html[data-theme="8"]) #rail{background:linear-gradient(180deg,#1B1846 0%,#17153B 55%,#131032 100%)}
+}
+
+/* ---------- Тъмна (тема 9): каквото не е в променливите ----------
+   Основният стил е писан за светла хартия и на няколко места носи зашит бял
+   фон (полетата за писане) или слага бял текст върху --red/--brassD, които в
+   тъмната тема са светли. Тук са само тези места — останалото идва от
+   променливите. Белите „листове“ (печатът, прегледът преди печат, етикетите,
+   читателските карти) получават обратно светла хартия и тъмно мастило — виж
+   правилото с :is(#printArea, …) по-долу. */
+@media screen{
+  :where(html[data-theme="9"]) body{background:radial-gradient(1200px 600px at 80% -10%,#1A2050 0%,transparent 60%),var(--paper)}
+  :where(html[data-theme="9"]) #rail{background:linear-gradient(180deg,#0B1020,#090D19)}
+  :where(html[data-theme="9"]) #topbar{background:color-mix(in srgb, var(--paper2) 88%, transparent); backdrop-filter:blur(10px)}
+  :where(html[data-theme="9"]) #topbar h1{color:var(--ink)}
+  :where(html[data-theme="9"]) .topbarLogo{filter:brightness(0) invert(1); opacity:.92}
+  :where(html[data-theme="9"] body > :not(#printPreview)) :is(.field input, .field select, .field textarea, .toolbar select, .toolbar input[type=text], .toolbar input[type=search], .mnyPair input, input.scan, .udkSearch, .remText, .dnvCell:hover, .dnvCell:focus){
+    background:var(--inputBg); color:var(--ink);
+  }
+  :where(html[data-theme="9"]) .field input[readonly]{background:var(--paper3); color:var(--ink2)}
+  :where(html[data-theme="9"]) ::placeholder{color:var(--ink3); opacity:1}
+  :where(html[data-theme="9"] body > :not(#printPreview)) .btn{background:var(--paper3)}
+  :where(html[data-theme="9"] body > :not(#printPreview)) .btn:hover{background:color-mix(in srgb, var(--brass) 18%, var(--paper3))}
+  :where(html[data-theme="9"] body > :not(#printPreview)) .btn.dgr{background:var(--dangerBg); border-color:var(--dangerBg)}
+  :where(html[data-theme="9"] body > :not(#printPreview)) .btn.dgr:hover{background:#A3322D; border-color:#A3322D}
+  :where(html[data-theme="9"]) .remBadge{background:var(--dangerBg)}
+  :where(html[data-theme="9"]) .udkTab.on{background:var(--brass); border-color:var(--brass)}
+  :where(html[data-theme="9"]) #nav a .n{background:var(--brass); color:#fff}
+  :where(html[data-theme="9"]) .badge{background:var(--paper3); color:var(--ink2)}
+  :where(html[data-theme="9"]) a{color:var(--brassL)}
+  :where(html[data-theme="9"]) ::-webkit-scrollbar-thumb{background:var(--rule2); border-color:var(--paper)}
+  :where(html[data-theme="9"]) .veil{background:rgba(3,5,12,.62)}
+  /* Заглавия, които основният стил пише с цвета на тъмната лента (--spine) —
+     върху тъмна хартия те изчезваха (измерено: 1,03:1). Тук минават на --ink. */
+  :where(html[data-theme="9"]) .scanHit-title{color:var(--ink)}
+  :where(html[data-theme="9"]) .udkNode.udkTop > .udkRow{color:var(--ink)}
+  :where(html[data-theme="9"]) .udkNode.udkTop > .udkRow .udkLbl{color:var(--ink)}
+  :where(html[data-theme="9"]) .udkSecH{color:var(--ink)}
+  :where(html[data-theme="9"]) .ppHead h2{color:var(--ink)}
+  :where(html[data-theme="9"]) .prsName{color:var(--ink)}
+  :where(html[data-theme="9"]) .setupHead h2{color:var(--ink)}
+  :where(html[data-theme="9"]) .userBadge{color:var(--ink)}
+  :where(html[data-theme="9"]) .rankRow:nth-child(3) .rankNo{color:var(--ink)}
+}
+/* Листовете остават бели в тъмната тема: светла хартия и тъмно мастило за
+   печата (#printArea), прегледа преди печат (#ppSheet) и мострите на етикети и
+   карти в самите екрани. Изцяло под :where(...) — само сменя променливите и не
+   надделява над нито едно правило за самите документи. */
+:where(html[data-theme="9"] :is(#printArea, #ppSheet, .cardPreview, .lbl, .rcard, .pdoc, .paperSheet)){
+  color-scheme:light;
+  --paper:#FFFFFF; --paper2:#FFFFFF; --paper3:#EEF1F6; --rule:#D7DCE8; --rule2:#B9C0D4; --field:#808B96;
+  --ink:#1B1813; --ink2:#4A4F63; --ink3:#5E6582;
+  --spine:#1E3A8A; --spine2:#254398; --spine3:#3457B0;
+  --brass:#0A8285; --brassL:#4DD0D2; --brassD:#065456;
+  --red:#A32B22; --redL:#F0DEDA; --green:#3E6B4A; --greenL:#DFE9E0; --amber:#8A5A0B; --amberL:#F3E6C8;
+  color:var(--ink);
+}
+
+/* „Настройки → Външен вид“: карти на стиловете с умалено копие на екрана.
+   Копието е рисувано с CSS от цветовете на темата (--pv-*), без картинки —
+   така винаги съвпада с истинските цветове и не тежи на инсталатора. */
+.styleCards{display:grid; grid-template-columns:repeat(auto-fill,minmax(225px,1fr)); gap:14px}
+.styleCard{border:2px solid var(--rule); border-radius:8px; background:var(--paper2); overflow:hidden; display:flex; flex-direction:column}
+.styleCard.on{border-color:var(--brass)}
+.styleBody{padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px; flex:1}
+.styleBody .hint{margin:0; flex:1}
+.styleBody .styleBtn{align-self:flex-start}
+.styleName{font-weight:700; font-size:14px; color:var(--ink)}
+.stylePrev{display:flex; height:112px; background:var(--pv-paper); border-bottom:1px solid var(--rule)}
+.stylePrev i{display:block}
+.pvRail{flex:0 0 22%; background:var(--pv-spine); padding:10px 6px; display:flex; flex-direction:column; gap:5px}
+.pvRail i{height:5px; border-radius:2px; background:rgba(255,255,255,.35)}
+.pvRail i:first-child{background:var(--pv-brass); opacity:.9}
+.pvMain{flex:1; display:flex; flex-direction:column; gap:6px; padding:0 0 8px}
+.pvTop{display:block; height:16px; background:#fff; border-bottom:1px solid rgba(0,0,0,.07)}
+.pvCards{display:flex; gap:5px; padding:0 8px}
+.pvCards i{flex:1; height:22px; background:#fff; border:1px solid rgba(0,0,0,.08); border-left:3px solid var(--pv-brass); border-radius:2px}
+.pvTable{display:flex; flex-direction:column; gap:3px; margin:0 8px; padding:4px; background:#fff; border:1px solid rgba(0,0,0,.08); border-radius:2px}
+.pvTable i{height:5px; background:rgba(0,0,0,.08)}
+.pvBtn{display:block; width:30%; height:10px; margin:0 8px; background:var(--pv-brass); border-radius:2px}
+.stylePrev.modern .pvRail{background:linear-gradient(180deg,#1B1846,var(--pv-spine))}
+.stylePrev.modern .pvRail i{border-radius:4px}
+.stylePrev.modern .pvTop{border-bottom-color:transparent}
+.stylePrev.modern .pvCards i{border:1px solid rgba(60,52,160,.10); border-radius:6px; box-shadow:0 4px 8px -6px rgba(60,52,160,.5)}
+.stylePrev.modern .pvTable{border-radius:6px; border-color:rgba(60,52,160,.10)}
+.stylePrev.modern .pvTable i{border-radius:3px; background:rgba(60,52,160,.08)}
+.stylePrev.modern .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6A52F2,#4664EA)}
+.stylePrev.dark .pvRail{background:linear-gradient(180deg,#0B1020,var(--pv-spine))}
+.stylePrev.dark .pvRail i{border-radius:4px; background:rgba(255,255,255,.22)}
+.stylePrev.dark .pvRail i:first-child{background:#B3A7FF}
+.stylePrev.dark .pvTop{background:#161C30; border-bottom-color:#283152}
+.stylePrev.dark .pvCards i{background:#161C30; border:1px solid #283152; border-radius:6px}
+.stylePrev.dark .pvTable{background:#161C30; border-color:#283152; border-radius:6px}
+.stylePrev.dark .pvTable i{border-radius:3px; background:#283152}
+.stylePrev.dark .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6857EC,#4A62D8)}
+.stylePrev.system{position:relative}
+.stylePrev.system .pvRail{background:linear-gradient(180deg,#1B1846,var(--pv-spine))}
+.stylePrev.system .pvCards i, .stylePrev.system .pvTable{border-radius:6px; border-color:rgba(60,52,160,.10)}
+.stylePrev.system .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6A52F2,#4664EA)}
+/* Половината копие е тъмно — „Системна“ е или едното, или другото. */
+.stylePrev.system::after{
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(118deg,transparent 52%,rgba(9,13,25,.86) 52%);
+}
+
+/* „На този компютър“: превключватели с по няколко стойности. */
+.uiPrefs{margin-top:16px; padding-top:12px; border-top:1px solid var(--rule)}
+.uiPrefsHead{font-weight:700; font-size:13.5px; color:var(--ink); margin-bottom:2px}
+.uiPrefRow{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:10px}
+.uiPrefLbl{flex:0 0 170px; font-size:13px; color:var(--ink2)}
+.uiPrefSeg{display:inline-flex; border:1px solid var(--field); border-radius:8px; overflow:hidden; background:var(--paper2)}
+.uiPrefSeg button{border:0; border-left:1px solid var(--field); background:transparent; color:var(--ink);
+  padding:6px 14px; font:inherit; font-size:13px; cursor:pointer}
+.uiPrefSeg button:first-child{border-left:0}
+.uiPrefSeg button:hover{background:var(--paper3)}
+.uiPrefSeg button.on{background:var(--brass); color:#fff; font-weight:600}
+
+/* ---------- Размер на интерфейса (етап 3, личната настройка на компютъра) ----------
+   html[data-density="compact" | "comfy"]; без атрибут — стандартният. Същите
+   правила като при модерната форма: само екранът, без прегледа преди печат, под
+   :where(...) и по-късно във файла — тоест печелят над формата и над основния
+   стил, но не и над по-специфичните правила за отделни таблици. */
+@media screen{
+  :where(html[data-density="compact"]) #view{padding:14px 20px 28px}
+  :where(html[data-density="compact"]) #nav a{padding:4px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .card{padding:12px 14px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .kpi{padding:11px 13px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .btn{padding:6px 11px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) table.ledger th{padding:7px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) table.ledger td{padding:5px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .toolbar{gap:7px; margin-bottom:10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .field{margin-bottom:8px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) :is(.cards,.kpis){gap:10px}
+
+  :where(html[data-density="comfy"]) #view{padding:30px 38px 50px}
+  :where(html[data-density="comfy"]) #nav a{padding:8px 12px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .card{padding:24px 26px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .kpi{padding:22px 24px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .btn{padding:10px 18px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) table.ledger th{padding:13px 16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) table.ledger td{padding:13px 16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .toolbar{gap:13px; margin-bottom:18px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .field{margin-bottom:16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) :is(.cards,.kpis){gap:18px}
+}
+
+/* ---------- Размер на текста ----------
+   Само текстът, не цялата подредба (за всичко заедно е „Изглед → Увеличи“).
+   --tx е множителят; основните размери са тези от основния стил. */
+:root[data-text="large"]{--tx:1.1}
+:root[data-text="xlarge"]{--tx:1.2}
+@media screen{
+  :where(html[data-text] body > :not(#printPreview)){font-size:calc(14px * var(--tx))}
+  :where(html[data-text]) #nav a{font-size:calc(13.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) table.ledger{font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) table.ledger th{font-size:calc(11px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .btn{font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .btn.sm{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) :is(.field input, .field select, .field textarea, .toolbar input[type=text], .toolbar input[type=search], .toolbar select){font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .field label{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .hint{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .sub{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .note{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .chk{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .kpi-lbl{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .kpi-extra{font-size:calc(11.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .fh{font-size:calc(11px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .card h3{font-size:calc(16px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .toast{font-size:calc(14.5px * var(--tx))}
+}
+
+/* ---------- Анимации: изключени ----------
+   Същото като намаленото движение на Windows, но от „Външен вид“ на този
+   компютър. Нищо не изчезва и нищо не чака край на анимация — всяко движение
+   просто свършва веднага. Анимацията при смяна на раздел е в JavaScript и
+   слуша motionOff() в core.js. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation-duration:1ms !important; animation-delay:0s !important; animation-iteration-count:1 !important;
+  transition-duration:0s !important; transition-delay:0s !important; scroll-behavior:auto !important;
+}
+/* Изключение: надписът „Зарежда се…“ се появява със закъснение НАРОЧНО — бързо
+   зареденият раздел изобщо не мига. Това не е движение и остава. */
+:root[data-motion="off"] .viewLoading{animation-delay:.15s !important}
+
+/* ---------- Новото табло (етап 4) — само в новите стилове ---------- */
+.dashHero{display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  margin:0 0 16px; padding:18px 22px; border-radius:16px; color:#fff;
+  background:linear-gradient(120deg, var(--spine) 0%, color-mix(in srgb, var(--spine) 55%, var(--brass)) 100%);
+  box-shadow:var(--sh)}
+.dashHero-hi{font-size:22px; font-weight:700; letter-spacing:-.01em}
+.dashHero-date{font-size:13.5px; opacity:.92; margin-top:2px}
+.dashHero-r{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.dashHero .badge{background:rgba(255,255,255,.16); color:#fff}
+.dashHero-chip{font-size:12.5px; padding:4px 11px; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; text-decoration:none}
+.dashHero-chip:hover{background:rgba(255,255,255,.22)}
+.dashHero-chip.warn{background:var(--dangerBg, #A32B22)}
+.dashRing{display:flex; flex-direction:column; align-items:stretch; gap:10px}
+#dashYear .rankVal{font-family:var(--mono); color:var(--ink2)}
+
+/* ---------- „Книги“ → изглед „Плочки“ (етап 5) ----------
+   Същите редове на същата таблица, подредени като карти — порциите, отметките
+   и менюто „⋯“ работят без отделен код (виж setBooksView в books.js). Корици
+   няма: ивицата горе е оцветена по главния клас на УДК (data-cls), с името на
+   класа — бял текст, поне 4,5:1 върху всеки от цветовете. */
+.bkViewSeg{margin-left:auto}
+.wrap.bkWrap:has(> table.bkTiles){background:transparent; border:0; box-shadow:none; overflow:visible}
+table.ledger.bkTiles, table.ledger.bkTiles > tbody{display:block}
+table.ledger.bkTiles > thead{display:block; margin-bottom:10px}
+table.ledger.bkTiles > thead > tr{display:flex; align-items:center}
+table.ledger.bkTiles > thead th{display:none}
+table.ledger.bkTiles > thead th:first-child{display:flex; align-items:center; gap:8px; width:auto !important;
+  background:transparent; border:0; padding:0 2px; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--ink2)}
+table.ledger.bkTiles > thead th:first-child::after{content:'Избери всички намерени'}
+table.ledger.bkTiles > tbody{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px}
+table.ledger.bkTiles > tbody > tr{
+  --bk:#57534E; --bkn:'Без УДК';
+  display:grid; grid-template-columns:auto auto auto 1fr auto; align-items:center; column-gap:8px;
+  grid-template-areas:"band band band band band" "title title title title title" "author author author author author"
+    "inv inv cn cn year" "chk st av . acts";
+  background:var(--paper2); border:1px solid var(--rule); border-radius:14px; overflow:hidden; box-shadow:var(--sh);
+  padding-bottom:10px; position:relative;
+}
+table.ledger.bkTiles > tbody > tr::before{
+  grid-area:band; content:var(--bkn); display:flex; align-items:flex-end; min-height:58px; padding:8px 14px;
+  background:linear-gradient(135deg, var(--bk), color-mix(in srgb, var(--bk) 70%, #000));
+  color:#fff; font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; margin-bottom:8px;
+}
+table.ledger.bkTiles > tbody > tr:nth-child(n) > td{border:0; padding:0 14px; background:transparent; min-width:0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(1){grid-area:chk; padding-right:0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(2){grid-area:inv; padding-right:0; font-size:12px; color:var(--ink2)}
+table.ledger.bkTiles > tbody > tr > td:nth-child(2)::before{content:'инв. № '}
+table.ledger.bkTiles > tbody > tr > td:nth-child(3){grid-area:title; font-weight:600; font-size:14px; line-height:1.3;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-bottom:3px}
+table.ledger.bkTiles > tbody > tr > td:nth-child(4){grid-area:author; color:var(--ink2); font-size:13px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:8px}
+table.ledger.bkTiles > tbody > tr > td:nth-child(5){grid-area:cn; padding:0 4px; font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis}
+table.ledger.bkTiles > tbody > tr > td:nth-child(6), table.ledger.bkTiles > tbody > tr > td:nth-child(7){display:none}
+table.ledger.bkTiles > tbody > tr > td:nth-child(8){grid-area:year; text-align:right; font-size:12px; color:var(--ink2)}
+table.ledger.bkTiles > tbody > tr > td:nth-child(9){grid-area:st; padding:8px 0 0 0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(10){grid-area:av; padding:8px 0 0 0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(1){padding-top:8px}
+table.ledger.bkTiles > tbody > tr > td.actsCell{grid-area:acts; position:static; padding:8px 14px 0 0; box-shadow:none}
+table.ledger.bkTiles > tbody > tr > td.actsCell::before{display:none}
+table.ledger.bkTiles > tbody > tr:hover{border-color:var(--brass)}
+table.ledger.bkTiles > tbody > tr:has(.bkChk:checked){outline:2px solid var(--brass); outline-offset:-1px}
+/* Празният резултат и бележката за тавана — на цялата ширина, без карта. */
+table.ledger.bkTiles > tbody > tr:has(> td[colspan]){display:block; grid-column:1 / -1; box-shadow:none; border:0; background:transparent}
+table.ledger.bkTiles > tbody > tr:has(> td[colspan])::before{display:none}
+table.ledger.bkTiles > tbody > tr:has(> td[colspan]) > td{display:block; padding:12px 0}
+/* Цветовете на класовете (бял текст върху всеки — поне 4,5:1). */
+table.ledger.bkTiles > tbody > tr[data-cls="0"]{--bk:#475569; --bkn:'0 · Общ отдел'}
+table.ledger.bkTiles > tbody > tr[data-cls="1"]{--bk:#6D28D9; --bkn:'1 · Философия. Психология'}
+table.ledger.bkTiles > tbody > tr[data-cls="2"]{--bk:#9A3412; --bkn:'2 · Религия'}
+table.ledger.bkTiles > tbody > tr[data-cls="3"]{--bk:#1D4ED8; --bkn:'3 · Обществени науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="4"]{--bk:#57534E; --bkn:'4 · (свободен клас)'}
+table.ledger.bkTiles > tbody > tr[data-cls="5"]{--bk:#047857; --bkn:'5 · Природни науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="6"]{--bk:#B45309; --bkn:'6 · Приложни науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="7"]{--bk:#BE185D; --bkn:'7 · Изкуство. Спорт'}
+table.ledger.bkTiles > tbody > tr[data-cls="8"]{--bk:#4338CA; --bkn:'8 · Език. Литература'}
+table.ledger.bkTiles > tbody > tr[data-cls="9"]{--bk:#0F766E; --bkn:'9 · География. История'}
