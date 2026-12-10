@@ -30,59 +30,70 @@ function relLum(hex) {
 }
 const contrast = (a, b) => { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
-/** Правилата за форма на тема 8 — всичко извън цветовия ѝ блок. */
-function shapeRules() {
+/** Тялото на @media screen{…}, което започва със зададения откъс. */
+function screenBlock(head) {
   const css = noComments(CSS);
-  const start = css.indexOf('@media screen{\n  :where(html[data-theme="8"]');
-  assert.ok(start > 0, 'правилата за форма на тема 8 стоят в @media screen');
+  const start = css.indexOf('@media screen{\n  ' + head);
+  assert.ok(start > 0, 'блокът „' + head + '“ стои в @media screen');
   let depth = 0, i = css.indexOf('{', start);
   for (; i < css.length; i++) {
     if (css[i] === '{') depth++;
     else if (css[i] === '}' && --depth === 0) break;
   }
-  return { start, body: css.slice(start, i + 1), all: css };
+  return css.slice(start, i + 1);
+}
+const selectorsOf = (body) => [...body.replace(/^@media screen\{/, '}').matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].map(m => m[1].trim()).filter(Boolean);
+/** Правилата на модерната форма (общи за „Модерна светла“ и „Тъмна“). */
+const shapeRules = () => screenBlock(':where(html[data-shape="modern"] body > :not(#printPreview)){');
+/** Променливите от цветовия блок на тема N. */
+function themeVars(id) {
+  const css = noComments(CSS);
+  const i = css.indexOf(`html[data-theme="${id}"]{`);
+  assert.ok(i > 0, 'тема ' + id + ' има цветов блок');
+  const block = css.slice(i, css.indexOf('\n}', i));
+  return Object.fromEntries([...block.matchAll(/--(\w+):\s*(#[0-9A-Fa-f]{6})/g)].map(m => [m[1], m[2]]));
 }
 
-test('тема 8: всяко правило за форма е само за екрана и под :where(...) — без добавена тежест', () => {
-  const { body, all } = shapeRules();
-  const selectors = [...body.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].map(m => m[1].trim()).filter(Boolean);
-  assert.ok(selectors.length > 15, 'правилата са намерени: ' + selectors.length);
-  for (const sel of selectors) {
-    assert.match(sel, /^:where\(html\[data-theme="8"\]/, 'правилото не е под :where(...): ' + sel);
-  }
-  // Извън @media screen тема 8 има само цветовия си блок.
-  const outside = all.replace(body, '');
-  const stray = [...outside.matchAll(/html\[data-theme="8"\][^{]*\{/g)].map(m => m[0]);
-  assert.deepEqual(stray, ['html[data-theme="8"]{'], 'извън екрана тема 8 носи само цветовете си');
+test('модерната форма: всяко правило е само за екрана и под :where(...) — без добавена тежест', () => {
+  const sels = selectorsOf(shapeRules());
+  assert.ok(sels.length > 25, 'правилата са намерени: ' + sels.length);
+  for (const sel of sels) assert.match(sel, /^:where\(html\[data-shape="modern"\]/, 'правилото не е под :where(...): ' + sel);
+  // Формата не носи зашити цветове — те са в темите, иначе тъмната тема би наследила светли.
+  assert.doesNotMatch(shapeRules().replace(/rgba\(0,0,0,0\)/g, ''), /#[0-9A-Fa-f]{3,6}\b/, 'формата е без зашит цвят');
+  // Извън екрана тема 8 има само цветовия си блок.
+  const css = noComments(CSS);
+  const outside = css.replace(/@media screen\{[\s\S]*?\n\}/g, '');
+  assert.deepEqual([...outside.matchAll(/html\[data-theme="8"\][^{]*\{/g)].map(m => m[0]), ['html[data-theme="8"]{']);
 });
 
-test('тема 8: прегледът преди печат и документите не следват новата форма', () => {
-  const { body } = shapeRules();
+test('модерната форма: прегледът преди печат и документите не я следват', () => {
+  const body = shapeRules();
   // Всичко, което пипа елементи в съдържанието, е ограничено до body > :not(#printPreview);
   // по-широкият обхват е позволен само за частите на прозореца, които никога не се печатат.
-  const selectors = [...body.matchAll(/(?:^|\})\s*([^{}@]+)\{/g)].map(m => m[1].trim()).filter(Boolean);
-  for (const sel of selectors) {
-    const ok = sel.startsWith(':where(html[data-theme="8"] body > :not(#printPreview))') ||
-      /^:where\(html\[data-theme="8"\]\) (#rail|#nav a|#topbar|#topbar h1|#topbar h1::after|#view)$/.test(sel) ||
-      sel === ':where(html[data-theme="8"]) :is(.pdoc,.rcard)';
+  for (const sel of selectorsOf(body)) {
+    const ok = sel.startsWith(':where(html[data-shape="modern"] body > :not(#printPreview))') ||
+      /^:where\(html\[data-shape="modern"\]\) (#rail|#nav a|#topbar|#topbar h1|#topbar h1::after|#view)$/.test(sel) ||
+      sel === ':where(html[data-shape="modern"]) :is(.pdoc,.rcard)';
     assert.ok(ok, 'правилото може да стигне до прегледа преди печат: ' + sel);
   }
   // Серифният шрифт на официалните документи и картите се връща изрично.
   assert.match(body, /:is\(\.pdoc,\.rcard\)\{--serif:Georgia/);
-  // А печатът си остава на бял лист.
-  const print = noComments(CSS).slice(noComments(CSS).indexOf('@media print{'));
+  // А печатът си остава на бял лист и не знае за новите стилове.
+  const css = noComments(CSS);
+  const print = css.slice(css.indexOf('@media print{'));
   assert.match(print.slice(0, 900), /body\{background:#fff\}/);
-  assert.doesNotMatch(print.slice(0, print.indexOf('\n}\n') + 2), /data-theme="8"/, 'печатът не знае за тема 8');
+  assert.doesNotMatch(print.slice(0, print.indexOf('\n}\n') + 2), /data-theme="[89]"|data-shape/, 'печатът не знае за новите стилове');
 });
 
-test('тема 8: белият текст върху градиента на основния бутон се чете в двата края (WCAG AA)', () => {
-  const { body } = shapeRules();
-  const grads = [...body.matchAll(/\.btn\.pri(?::hover)?\{[^}]*linear-gradient\(135deg,(#[0-9A-Fa-f]{6}),(#[0-9A-Fa-f]{6})\)/g)];
-  assert.equal(grads.length, 2, 'бутонът и посочването му');
-  for (const [, a, b] of grads) {
-    for (const c of [a, b]) {
-      const r = contrast('#FFFFFF', c);
-      assert.ok(r >= 4.5, `#fff върху ${c} = ${r.toFixed(2)}:1 (нужно 4,5:1)`);
+test('и в двете нови теми белият текст върху градиента на основния бутон се чете в четирите края (WCAG AA)', () => {
+  assert.match(shapeRules(), /\.btn\.pri\{[^}]*linear-gradient\(135deg,var\(--priA\),var\(--priB\)\)/);
+  assert.match(shapeRules(), /\.btn\.pri:hover\{background:linear-gradient\(135deg,var\(--priHA\),var\(--priHB\)\)\}/);
+  for (const id of ['8', '9']) {
+    const v = themeVars(id);
+    for (const k of ['priA', 'priB', 'priHA', 'priHB']) {
+      assert.ok(v[k], `тема ${id} няма --${k}`);
+      const r = contrast('#FFFFFF', v[k]);
+      assert.ok(r >= 4.5, `тема ${id}: #fff върху --${k} ${v[k]} = ${r.toFixed(2)}:1 (нужно 4,5:1)`);
     }
   }
 });
@@ -91,6 +102,7 @@ test('THEMES: Модерна светла е отделен стил, класи
   const block = CORE.match(/const THEMES = \[([\s\S]*?)\];/)[1];
   const rows = block.split('\n').filter(l => /id:\s*'\d'/.test(l));
   assert.equal(rows.filter(l => !/style:/.test(l)).length, 7, 'седем класически гами');
+  assert.ok(/style:\s*'dark'/.test(rows.find(l => /id:\s*'9'/.test(l)) || ''), 'тема 9 е стилът „dark“');
   const modern = rows.find(l => /id:\s*'8'/.test(l));
   assert.ok(modern && /style:\s*'modern'/.test(modern), 'тема 8 е стилът „modern“');
   assert.match(CORE, /const UI_STYLES = \[/);
@@ -135,7 +147,8 @@ test('„Външен вид“: съществуваща инсталация (
   assert.match(card(d, 'classic').querySelector('.styleBtn').textContent, /Избрана/);
   assert.ok(card(d, 'classic').querySelector('.styleBtn').disabled);
   const sw = [...d.querySelectorAll('.themeSw[data-theme-id]')].map(b => b.dataset.themeId);
-  assert.deepEqual(sw, ['1', '2', '3', '4', '5', '6', '7'], 'Модерна светла не е кръгче между гамите');
+  assert.deepEqual(sw, ['1', '2', '3', '4', '5', '6', '7'], 'новите стилове не са кръгчета между гамите');
+  assert.equal(d.documentElement.dataset.shape, undefined, 'класическият стил е без модерната форма');
   assert.match(card(d, 'classic').querySelector('.stylePrev').getAttribute('style'), /--pv-spine:#0E1F14/, 'копието е в гамата на библиотеката');
   dom.window.close();
 });
@@ -148,6 +161,7 @@ test('„Външен вид“: картата „Модерна светла�
   await settle();
   assert.equal(state.theme, '8', 'в базата отива тема 8');
   assert.equal(d.documentElement.dataset.theme, '8', 'прилага се веднага');
+  assert.equal(d.documentElement.dataset.shape, 'modern', 'заедно с модерната форма');
   assert.equal(d.querySelector('#view [name="place"]').value, 'гр. Незаписано', 'написаното остава');
   assert.ok(card(d, 'modern').classList.contains('on'));
   assert.ok(!card(d, 'classic').classList.contains('on'));
@@ -191,5 +205,91 @@ test('„Външен вид“: изборът на класическа гам
   assert.ok(card(d, 'classic').classList.contains('on'));
   assert.match(card(d, 'classic').querySelector('.stylePrev').style.getPropertyValue('--pv-spine'), /#0F1B2E/i,
     'копието на картата следва новата гама');
+  w.close();
+});
+
+/* ------------------------------ Тъмна (тема 9) ------------------------------ */
+test('тема 9: тъмна хартия, светло мастило — всеки текстов цвят се чете върху всяка хартия и в полетата (WCAG AA)', () => {
+  assert.match(noComments(CSS), /html\[data-theme="9"\]\{\s*color-scheme:dark;/, 'родните контроли (календар, списъци, лентите) също са тъмни');
+  const v = themeVars('9');
+  assert.ok(relLum(v.ink) > relLum(v.paper), 'мастилото е по-светло от хартията');
+  for (const bg of ['paper', 'paper2', 'paper3', 'inputBg']) {
+    for (const fg of ['ink', 'ink2', 'ink3', 'brassD', 'brassL', 'red', 'green', 'amber']) {
+      const r = contrast(v[fg], v[bg]);
+      assert.ok(r >= 4.5, `--${fg} ${v[fg]} върху --${bg} ${v[bg]} = ${r.toFixed(2)}:1`);
+    }
+  }
+  for (const [fg, bg] of [['red', 'redL'], ['green', 'greenL'], ['amber', 'amberL']]) {
+    assert.ok(contrast(v[fg], v[bg]) >= 4.5, `--${fg} върху --${bg} (значките и бележките)`);
+  }
+  assert.ok(contrast('#FFFFFF', v.dangerBg) >= 4.5, 'бял текст върху бутона за изтриване');
+});
+
+test('тема 9: всяко място с бял текст върху --red/--brassD и всяко поле със зашит бял фон е поправено', () => {
+  const css = noComments(CSS);
+  const base = css.slice(css.indexOf('*{box-sizing'), css.indexOf('@media print{'));
+  const dark = screenBlock(':where(html[data-theme="9"]) body{');
+  // (а) бял текст върху фон, който в тъмната тема е светъл
+  for (const m of base.matchAll(/(?<=^|\})()\s*([^{}@]+)\{([^{}]*)\}/g)) {
+    const sel = m[2].trim(), body = m[3];
+    if (/color:#fff\b/i.test(body) && /background:var\(--(red|brassD)\)/.test(body)) {
+      assert.ok(dark.includes(`:where(html[data-theme="9"]) ${sel}{`) || dark.includes(`:where(html[data-theme="9"] body > :not(#printPreview)) ${sel}{`),
+        'в тъмната тема липсва поправка за ' + sel);
+    }
+  }
+  // (б) полета за писане със зашито #fff
+  const fields = [];
+  for (const m of base.matchAll(/(?<=^|\})()\s*([^{}@]+)\{([^{}]*)\}/g)) {
+    if (/background:#fff\b/i.test(m[3]) && /\b(input|select|textarea|\.scan|\.udkSearch|\.remText|\.dnvCell)/.test(m[2])) fields.push(...m[2].split(',').map(x => x.trim()));
+  }
+  assert.ok(fields.length >= 6, 'полетата със зашит бял фон са намерени: ' + fields.join(' | '));
+  const fixed = (dark.match(/:is\(([^)]*(?:\([^)]*\))?[^)]*)\)\{\s*background:var\(--inputBg\)/) || [])[1] || '';
+  for (const f of fields) {
+    const norm = f.replace(/^\.scan$/, 'input.scan');
+    assert.ok(fixed.includes(norm), 'полето остава бяло петно в тъмната тема: ' + f);
+  }
+  // (в) заглавия с цвета на тъмната лента
+  for (const m of base.matchAll(/(?<=^|\})()\s*([^{}@]+)\{([^{}]*)\}/g)) {
+    const sel = m[2].trim();
+    if (/(^|;|\s)color:var\(--spine2?\)/.test(m[3]) && !/background:var\(--brassL\)/.test(m[3]) && !/^::selection$|\.rcard|\.lbl/.test(sel)) {
+      assert.ok(dark.includes(`:where(html[data-theme="9"]) ${sel}{color:var(--ink)}`) || /#topbar h1/.test(sel), 'заглавието изчезва в тъмната тема: ' + sel);
+    }
+  }
+});
+
+test('тема 9: печатът, прегледът преди печат и мострите остават бели — без добавена тежест', () => {
+  const css = noComments(CSS);
+  const m = css.match(/:where\(html\[data-theme="9"\] :is\(([^)]*)\)\)\{([^}]*)\}/);
+  assert.ok(m, 'правилото за белите листове');
+  for (const s of ['#printArea', '#ppSheet', '.cardPreview', '.lbl', '.rcard', '.pdoc', '.paperSheet']) assert.ok(m[1].includes(s), 'липсва ' + s);
+  assert.match(m[2], /color-scheme:light/);
+  const v = Object.fromEntries([...m[2].matchAll(/--(\w+):\s*(#[0-9A-Fa-f]{6})/g)].map(x => [x[1], x[2]]));
+  assert.equal(v.paper.toUpperCase(), '#FFFFFF');
+  for (const fg of ['ink', 'ink2', 'ink3', 'brassD', 'red', 'green', 'amber', 'spine']) {
+    assert.ok(contrast(v[fg], v.paper) >= 4.5, `върху белия лист --${fg} ${v[fg]} = ${contrast(v[fg], v.paper).toFixed(2)}:1`);
+  }
+  // Мострите в „Баркод етикети“ носят класа, за да попаднат под правилото.
+  const lbl = fs.readFileSync(path.join(__dirname, '..', 'src', 'views', 'barcode-labels.js'), 'utf8');
+  assert.equal((lbl.match(/class="paperSheet" style="[^"]*background:#fff/g) || []).length, 3);
+});
+
+test('„Външен вид“: „Тъмна“ се избира от картата си, носи модерната форма и се връща към класическата гама', async () => {
+  const { dom, state } = await openSetup('5');
+  const w = dom.window, d = w.document;
+  assert.ok(card(d, 'dark'), 'картата „Тъмна“ е на екрана');
+  await w.chooseStyle('dark');
+  await settle();
+  assert.equal(state.theme, '9');
+  assert.equal(d.documentElement.dataset.theme, '9');
+  assert.equal(d.documentElement.dataset.shape, 'modern');
+  assert.ok(card(d, 'dark').classList.contains('on'));
+  assert.ok(!card(d, 'modern').classList.contains('on') && !card(d, 'classic').classList.contains('on'));
+  await w.chooseStyle('modern');
+  await settle();
+  assert.equal(state.theme, '8');
+  assert.equal(d.documentElement.dataset.shape, 'modern');
+  await w.chooseStyle('classic');
+  await settle();
+  assert.equal(d.documentElement.dataset.shape, undefined, 'класическият стил маха модерната форма');
   w.close();
 });

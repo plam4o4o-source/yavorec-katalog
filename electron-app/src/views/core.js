@@ -1327,7 +1327,10 @@ const THEMES = [
   // Модерна светла — отделен СТИЛ, не още една гама на класическия: носи и
   // своите правила за форма (виж края на style.css). Затова не се показва като
   // кръгче между класическите гами, а като отделна карта в „Външен вид“.
-  { id: '8', name: 'Модерна светла', spine: '#17153B', brass: '#5B45E0', paper: '#F4F5FB', style: 'modern' }
+  { id: '8', name: 'Модерна светла', spine: '#17153B', brass: '#5B45E0', paper: '#F4F5FB', style: 'modern' },
+  // Тъмна — тъмна хартия и светло мастило, със същата модерна форма. Печатът и
+  // мострите на етикети и карти остават на бяло (виж края на style.css).
+  { id: '9', name: 'Тъмна', spine: '#090D19', brass: '#6352E6', paper: '#0E1322', style: 'dark' }
 ];
 /* Стиловете в „Настройки → Външен вид“. Класическият е досегашният вид с
    неговите седем гами; съществуващите инсталации остават на него, докато
@@ -1336,7 +1339,9 @@ const UI_STYLES = [
   { id: 'classic', name: 'Класическа',
     desc: 'Досегашният вид на програмата — серифни заглавия, плътни линии и седем цветови гами по избор.' },
   { id: 'modern', name: 'Модерна светла', theme: '8',
-    desc: 'Светъл и просторен вид — виолетово-сини акценти, заоблени карти, меки сенки и безсерифен шрифт.' }
+    desc: 'Светъл и просторен вид — виолетово-сини акценти, заоблени карти, меки сенки и безсерифен шрифт.' },
+  { id: 'dark', name: 'Тъмна', theme: '9',
+    desc: 'Тъмен фон и светъл текст — по-малко блясък при слабо осветление. Печатът и етикетите остават на бяло.' }
 ];
 /** @param {string|null|undefined} themeId */
 function themeStyle(themeId) {
@@ -1488,8 +1493,14 @@ function updateBrandSub() {
   el.textContent = place;
   el.style.display = place ? '' : 'none';
 }
+/* Прилага темата: data-theme носи цветовете, data-shape — формата. Всеки
+   стил освен класическия ползва модерната форма (виж края на style.css). */
 function applyTheme() {
-  document.documentElement.dataset.theme = (SETTINGS_CACHE && SETTINGS_CACHE.theme) || '1';
+  const root = document.documentElement;
+  const id = (SETTINGS_CACHE && SETTINGS_CACHE.theme) || '1';
+  root.dataset.theme = id;
+  if (themeStyle(id) === 'classic') delete root.dataset.shape;
+  else root.dataset.shape = 'modern';
 }
 // Заглавната част на всеки официален документ за печат. Празните полета отпадат,
 // вместо да оставят празни редове — така документът изглежда правилно и при
