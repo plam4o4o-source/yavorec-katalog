@@ -217,6 +217,29 @@ test('Chromium: новите теми — контраст навсякъде, �
     assert.equal(pr.body, 'rgb(255, 255, 255)');
     for (const c of [pr.h2, pr.td]) assert.notEqual(c, 'rgb(233, 236, 248)', 'никой текст в документа не е светъл');
 
+    // Етап 5: „Книги“ → „Плочки“ — истинска решетка от карти, с четим текст и в двете теми.
+    for (const id of ['8', '9']) {
+      await pg.evaluate((t) => setTheme(t), id); await quiet();
+      await pg.evaluate(() => { location.hash = '#books'; });
+      await pg.waitForFunction(() => VIEW === 'books' && document.querySelector('#bBody tr[data-id]')); await quiet();
+      await pg.evaluate(() => setBooksView('tiles')); await quiet();
+      const lay = await pg.evaluate(() => {
+        const rows = [...document.querySelectorAll('#bBody tr[data-id]')].slice(0, 6).map(r => r.getBoundingClientRect());
+        const first = document.querySelector('#bBody tr[data-id]');
+        return { tops: rows.map(r => Math.round(r.top)), w: rows[0].width,
+          tableW: document.querySelector('table.bkTable').getBoundingClientRect().width,
+          band: getComputedStyle(first, '::before').content, cls: first.dataset.cls,
+          thead: getComputedStyle(document.querySelector('table.bkTable th:nth-child(2)')).display };
+      });
+      assert.ok(lay.tops[0] === lay.tops[1], `тема ${id}: първите плочки са в един ред (${lay.tops.join(', ')})`);
+      assert.ok(lay.w < lay.tableW / 2, `тема ${id}: плочката е част от ширината (${Math.round(lay.w)} от ${Math.round(lay.tableW)})`);
+      assert.equal(lay.band, '"8 · Език. Литература"', 'ивицата носи името на класа по УДК');
+      assert.equal(lay.thead, 'none', 'заглавният ред на колоните е скрит — остава само „Избери всички“');
+      const r = await pg.evaluate(AUDIT, '#app');
+      assert.deepEqual(r.bad, [], `тема ${id}, „Плочки“: текст под прага`);
+      await pg.evaluate(() => setBooksView('table'));
+    }
+
     // Етап 3: „Системна“ следва prefers-color-scheme — и при смяна на живо.
     await pg.emulateMedia({ colorScheme: 'dark' });
     await pg.evaluate(() => setTheme('system')); await quiet();

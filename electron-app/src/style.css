@@ -2136,3 +2136,65 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
 .dashHero-chip.warn{background:var(--dangerBg, #A32B22)}
 .dashRing{display:flex; flex-direction:column; align-items:stretch; gap:10px}
 #dashYear .rankVal{font-family:var(--mono); color:var(--ink2)}
+
+/* ---------- „Книги“ → изглед „Плочки“ (етап 5) ----------
+   Същите редове на същата таблица, подредени като карти — порциите, отметките
+   и менюто „⋯“ работят без отделен код (виж setBooksView в books.js). Корици
+   няма: ивицата горе е оцветена по главния клас на УДК (data-cls), с името на
+   класа — бял текст, поне 4,5:1 върху всеки от цветовете. */
+.bkViewSeg{margin-left:auto}
+.wrap.bkWrap:has(> table.bkTiles){background:transparent; border:0; box-shadow:none; overflow:visible}
+table.ledger.bkTiles, table.ledger.bkTiles > tbody{display:block}
+table.ledger.bkTiles > thead{display:block; margin-bottom:10px}
+table.ledger.bkTiles > thead > tr{display:flex; align-items:center}
+table.ledger.bkTiles > thead th{display:none}
+table.ledger.bkTiles > thead th:first-child{display:flex; align-items:center; gap:8px; width:auto !important;
+  background:transparent; border:0; padding:0 2px; text-transform:none; letter-spacing:0; font-size:12.5px; color:var(--ink2)}
+table.ledger.bkTiles > thead th:first-child::after{content:'Избери всички намерени'}
+table.ledger.bkTiles > tbody{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px}
+table.ledger.bkTiles > tbody > tr{
+  --bk:#57534E; --bkn:'Без УДК';
+  display:grid; grid-template-columns:auto auto auto 1fr auto; align-items:center; column-gap:8px;
+  grid-template-areas:"band band band band band" "title title title title title" "author author author author author"
+    "inv inv cn cn year" "chk st av . acts";
+  background:var(--paper2); border:1px solid var(--rule); border-radius:14px; overflow:hidden; box-shadow:var(--sh);
+  padding-bottom:10px; position:relative;
+}
+table.ledger.bkTiles > tbody > tr::before{
+  grid-area:band; content:var(--bkn); display:flex; align-items:flex-end; min-height:58px; padding:8px 14px;
+  background:linear-gradient(135deg, var(--bk), color-mix(in srgb, var(--bk) 70%, #000));
+  color:#fff; font-size:11.5px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; margin-bottom:8px;
+}
+table.ledger.bkTiles > tbody > tr:nth-child(n) > td{border:0; padding:0 14px; background:transparent; min-width:0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(1){grid-area:chk; padding-right:0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(2){grid-area:inv; padding-right:0; font-size:12px; color:var(--ink2)}
+table.ledger.bkTiles > tbody > tr > td:nth-child(2)::before{content:'инв. № '}
+table.ledger.bkTiles > tbody > tr > td:nth-child(3){grid-area:title; font-weight:600; font-size:14px; line-height:1.3;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; margin-bottom:3px}
+table.ledger.bkTiles > tbody > tr > td:nth-child(4){grid-area:author; color:var(--ink2); font-size:13px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:8px}
+table.ledger.bkTiles > tbody > tr > td:nth-child(5){grid-area:cn; padding:0 4px; font-size:12px; color:var(--ink2); overflow:hidden; text-overflow:ellipsis}
+table.ledger.bkTiles > tbody > tr > td:nth-child(6), table.ledger.bkTiles > tbody > tr > td:nth-child(7){display:none}
+table.ledger.bkTiles > tbody > tr > td:nth-child(8){grid-area:year; text-align:right; font-size:12px; color:var(--ink2)}
+table.ledger.bkTiles > tbody > tr > td:nth-child(9){grid-area:st; padding:8px 0 0 0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(10){grid-area:av; padding:8px 0 0 0}
+table.ledger.bkTiles > tbody > tr > td:nth-child(1){padding-top:8px}
+table.ledger.bkTiles > tbody > tr > td.actsCell{grid-area:acts; position:static; padding:8px 14px 0 0; box-shadow:none}
+table.ledger.bkTiles > tbody > tr > td.actsCell::before{display:none}
+table.ledger.bkTiles > tbody > tr:hover{border-color:var(--brass)}
+table.ledger.bkTiles > tbody > tr:has(.bkChk:checked){outline:2px solid var(--brass); outline-offset:-1px}
+/* Празният резултат и бележката за тавана — на цялата ширина, без карта. */
+table.ledger.bkTiles > tbody > tr:has(> td[colspan]){display:block; grid-column:1 / -1; box-shadow:none; border:0; background:transparent}
+table.ledger.bkTiles > tbody > tr:has(> td[colspan])::before{display:none}
+table.ledger.bkTiles > tbody > tr:has(> td[colspan]) > td{display:block; padding:12px 0}
+/* Цветовете на класовете (бял текст върху всеки — поне 4,5:1). */
+table.ledger.bkTiles > tbody > tr[data-cls="0"]{--bk:#475569; --bkn:'0 · Общ отдел'}
+table.ledger.bkTiles > tbody > tr[data-cls="1"]{--bk:#6D28D9; --bkn:'1 · Философия. Психология'}
+table.ledger.bkTiles > tbody > tr[data-cls="2"]{--bk:#9A3412; --bkn:'2 · Религия'}
+table.ledger.bkTiles > tbody > tr[data-cls="3"]{--bk:#1D4ED8; --bkn:'3 · Обществени науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="4"]{--bk:#57534E; --bkn:'4 · (свободен клас)'}
+table.ledger.bkTiles > tbody > tr[data-cls="5"]{--bk:#047857; --bkn:'5 · Природни науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="6"]{--bk:#B45309; --bkn:'6 · Приложни науки'}
+table.ledger.bkTiles > tbody > tr[data-cls="7"]{--bk:#BE185D; --bkn:'7 · Изкуство. Спорт'}
+table.ledger.bkTiles > tbody > tr[data-cls="8"]{--bk:#4338CA; --bkn:'8 · Език. Литература'}
+table.ledger.bkTiles > tbody > tr[data-cls="9"]{--bk:#0F766E; --bkn:'9 · География. История'}

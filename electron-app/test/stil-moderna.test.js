@@ -465,3 +465,67 @@ test('„Годината в цифри“: неуспешна справка н
   assert.equal(d.querySelectorAll('#toasts > *').length, 0);
   dom.window.close();
 });
+
+/* ---------------------- Етап 5: „Книги“ → „Плочки“ ---------------------- */
+const BOOKS = [
+  { id: 1, inv_number: 1, title: 'Под игото', author: 'Вазов, Иван', udk: '821.163.2-31', call_number: '', year: '1980', status: 'наличен', available: 1, quantity: 1, department: 'за възрастни' },
+  { id: 2, inv_number: 2, title: 'История на Габрово', author: '', udk: '94(497.2)', call_number: '', year: '1996', status: 'наличен', available: 0, quantity: 1, department: 'краеведски' },
+  { id: 3, inv_number: 3, title: 'Без класификация', author: '', udk: '', call_number: 'Ч-9', year: '', status: 'отчислен', available: 0, quantity: 1, department: '' }
+];
+async function openBooks(theme) {
+  const dom = buildDom({ 'settings.get': { theme }, 'books.list': BOOKS, 'categories.list': [], 'searchHistory.suggest': [] });
+  await settle();
+  dom.window.location.hash = '#books';
+  await dom.window.route();
+  await settle();
+  return dom;
+}
+
+test('„Плочки“: в класическия стил няма превключвател и таблицата е таблица', async () => {
+  const dom = await openBooks('5');
+  const d = dom.window.document;
+  assert.equal(d.querySelectorAll('#bBody tr[data-id]').length, 3);
+  assert.equal(d.querySelector('.bkViewSeg'), null);
+  assert.equal(d.querySelector('table.bkTiles'), null);
+  dom.window.close();
+});
+
+test('„Плочки“: същите редове на същата таблица — изборът, отметките и менюто остават; класът по УДК е на реда', async () => {
+  const dom = await openBooks('8');
+  const w = dom.window, d = w.document;
+  const seg = [...d.querySelectorAll('.bkViewSeg button')];
+  assert.deepEqual(seg.map(b => b.textContent), ['Таблица', 'Плочки']);
+  assert.ok(seg[0].classList.contains('on'), 'по подразбиране — таблица, както досега');
+  assert.equal(d.querySelector('table.bkTiles'), null);
+  assert.deepEqual([...d.querySelectorAll('#bBody tr[data-id]')].map(r => r.dataset.cls), ['8', '9', ''],
+    '821… → 8, 94(497.2) → 9, без УДК → празно');
+
+  d.querySelector('.bkChk[data-id="2"]').click();
+  const before = d.querySelector('#bBody').innerHTML;
+  w.setBooksView('tiles');
+  assert.ok(d.querySelector('table.bkTable').classList.contains('bkTiles'), 'плочките са клас върху същата таблица');
+  assert.equal(d.querySelector('#bBody').innerHTML, before, 'редовете не се пречертават');
+  assert.ok(d.querySelector('.bkChk[data-id="2"]').checked, 'изборът остава');
+  assert.match(d.querySelector('#bulkCount').textContent, /1 избран/);
+  assert.ok(seg[1].classList.contains('on') && seg[1].getAttribute('aria-pressed') === 'true');
+
+  // Изборът се помни: след ново изчертаване на раздела плочките остават.
+  await w.route(); await settle();
+  assert.ok(d.querySelector('table.bkTable.bkTiles'), 'след пречертаване — пак плочки');
+  w.setBooksView('table');
+  assert.equal(d.querySelector('table.bkTiles'), null);
+  w.close();
+});
+
+test('„Плочки“ в стила: класовете на УДК имат цвят и име, белият текст върху всеки цвят се чете (WCAG AA)', () => {
+  const css = noComments(CSS);
+  for (const k of ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) {
+    const m = css.match(new RegExp(`table\\.ledger\\.bkTiles > tbody > tr\\[data-cls="${k}"\\]\\{--bk:(#[0-9A-Fa-f]{6}); --bkn:'([^']+)'\\}`));
+    assert.ok(m, 'клас ' + k + ' няма цвят и име');
+    assert.ok(contrast('#FFFFFF', m[1]) >= 4.5, `клас ${k}: #fff върху ${m[1]} = ${contrast('#FFFFFF', m[1]).toFixed(2)}:1`);
+    assert.ok(m[2].startsWith(k + ' · '));
+  }
+  // Без зашити корици или картинки отвън.
+  const tiles = css.slice(css.indexOf('.bkViewSeg{'));
+  assert.doesNotMatch(tiles.slice(0, tiles.indexOf('data-cls="9"')), /url\(/, 'плочките не зареждат картинки');
+});
