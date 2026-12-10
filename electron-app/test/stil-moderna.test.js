@@ -379,3 +379,89 @@ test('етап 3 в стила: размерът и текстът са само
   const boot = fs.readFileSync(path.join(__dirname, '..', 'src', 'views', 'bootstrap.js'), 'utf8');
   assert.match(boot, /window\.motionOff\(\)/);
 });
+
+/* ------------------------- Етап 4: новото табло ------------------------- */
+const DASH = {
+  fundCount: 3, fundValue: 12, activeReaders: 2, loansOpen: 1, overdueCount: 2,
+  overdueRows: [{ reader_name: 'Читател А', title: 'Книга Б', inv_number: 1, date_due: '2026-01-01', daysLate: 5 }],
+  overdueBuckets: { d7: 1, d30: 1, more: 0 }, loansWeeks: [0, 1, 2, 3, 1, 0, 2, 1, 0, 1, 2, 1], year: '2026',
+  acquiredYear: 3, deaccessionedYear: 0, loansYear: 5, readersYear: 2,
+  inventoryTarget: 1, inventoryScannedYear: 0, inventoryPct: 10,
+  upcoming: [], upcomingCount: 0, upcomingByDay: [], holdsReady: 1, holdsWaiting: 0,
+  today: { isTodayOpen: true, dueReminders: 0, reregDue: 0, longOverdue: 0, suspendedNow: 0, dnevnikFilled: 1 }
+};
+const STATS = {
+  year: '2026', fundCount: 3, returnedOnTime: 3, returnedLate: 1,
+  topLoans: [{ title: 'Под игото', author: 'Вазов, Иван', n: 4 }, { title: '<b>Инжекция</b>', author: '', n: 2 }],
+  fundByDepartment: [['за възрастни', 2], ['за деца', 1]]
+};
+async function openDash(theme, statsOk) {
+  const dom = buildDom({
+    'settings.get': { org: 'НЧ Тест', lib_name: 'Библиотека', place: 'с. Т', theme },
+    'dashboard.full': DASH,
+    'stats.report': statsOk === false ? null : STATS
+  });
+  await settle();
+  if (statsOk === false) {
+    // Неуспешна справка: отговорът е { ok:false } — редът трябва да остане празен, без известие за грешка.
+    dom.window.api.stats.report = () => Promise.resolve({ ok: false, error: 'проба' });
+  }
+  dom.window.location.hash = '#dash';
+  await dom.window.route();
+  await settle(); await settle();
+  return dom;
+}
+
+test('таблото в класическия стил е същото: без новата лента и без „Годината в цифри“', async () => {
+  const dom = await openDash('3');
+  const d = dom.window.document;
+  assert.ok(d.querySelector('#view .kpis'), 'таблото е изчертано');
+  assert.equal(d.querySelector('.dashHero'), null);
+  assert.equal(d.querySelector('#dashYear'), null);
+  assert.equal((dom.calls['stats.report'] || []).length, 0, 'класическото табло не пита за годишната справка');
+  dom.window.close();
+});
+
+test('новото табло (модерен стил): поздрав, дата, състояние на деня и бързи връзки — от истинските данни', async () => {
+  const dom = await openDash('8');
+  const d = dom.window.document;
+  const hero = d.querySelector('#view .dashHero');
+  assert.ok(hero, 'лентата е най-отгоре');
+  assert.equal(d.querySelector('#view').firstElementChild, hero);
+  assert.match(hero.querySelector('.dashHero-hi').textContent, /^(Добро утро|Добър ден|Добър вечер)!$/);
+  assert.match(hero.textContent, /Библиотека · с\. Т/);
+  assert.match(hero.textContent, /работен ден/);
+  assert.match(hero.querySelector('a[href="#over"]').textContent, /2 просрочени заемания/);
+  assert.match(hero.querySelector('a[href="#circ"]').textContent, /1 заделена книга чака/);
+  assert.ok(d.querySelector('#dashScan'), 'бързото търсене остава');
+  dom.window.close();
+});
+
+test('„Годината в цифри“: най-четени, връщане в срок и фондът по отдели — от stats:report, с екранирани заглавия', async () => {
+  const dom = await openDash('9');
+  const d = dom.window.document;
+  const y = d.querySelector('#dashYear');
+  assert.ok(y, 'редът е на таблото');
+  // По една заявка на изчертаване на таблото (в теста то се чертае при зареждане и при route()).
+  const renders = (dom.calls['dashboard.full'] || []).length;
+  assert.deepEqual(dom.calls['stats.report'], Array(renders).fill('2026'), 'по една заявка за годината на таблото');
+  const cards = [...y.querySelectorAll('.card')];
+  assert.equal(cards.length, 3);
+  assert.match(cards[0].textContent, /Най-четени през 2026/);
+  assert.equal(cards[0].querySelectorAll('.rankRow').length, 2);
+  assert.equal(cards[0].querySelector('b'), null, 'заглавието от базата не става HTML');
+  assert.match(cards[0].textContent, /<b>Инжекция<\/b>/);
+  assert.match(cards[1].querySelector('svg').getAttribute('aria-label'), /^75%/, '3 от 4 върнати навреме');
+  assert.equal(cards[2].querySelectorAll('.chartRow').length, 2);
+  assert.match(cards[2].textContent, /за възрастни\s*2 · 67%/);
+  dom.window.close();
+});
+
+test('„Годината в цифри“: неуспешна справка не чупи таблото и не вдига тревога', async () => {
+  const dom = await openDash('8', false);
+  const d = dom.window.document;
+  assert.ok(d.querySelector('#view .kpis'));
+  assert.equal(d.querySelector('#dashYear').children.length, 0);
+  assert.equal(d.querySelectorAll('#toasts > *').length, 0);
+  dom.window.close();
+});

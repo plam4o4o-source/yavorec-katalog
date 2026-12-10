@@ -2121,3 +2121,18 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
 /* Изключение: надписът „Зарежда се…“ се появява със закъснение НАРОЧНО — бързо
    зареденият раздел изобщо не мига. Това не е движение и остава. */
 :root[data-motion="off"] .viewLoading{animation-delay:.15s !important}
+
+/* ---------- Новото табло (етап 4) — само в новите стилове ---------- */
+.dashHero{display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+  margin:0 0 16px; padding:18px 22px; border-radius:16px; color:#fff;
+  background:linear-gradient(120deg, var(--spine) 0%, color-mix(in srgb, var(--spine) 55%, var(--brass)) 100%);
+  box-shadow:var(--sh)}
+.dashHero-hi{font-size:22px; font-weight:700; letter-spacing:-.01em}
+.dashHero-date{font-size:13.5px; opacity:.92; margin-top:2px}
+.dashHero-r{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+.dashHero .badge{background:rgba(255,255,255,.16); color:#fff}
+.dashHero-chip{font-size:12.5px; padding:4px 11px; border-radius:999px; background:rgba(255,255,255,.12); color:#fff; text-decoration:none}
+.dashHero-chip:hover{background:rgba(255,255,255,.22)}
+.dashHero-chip.warn{background:var(--dangerBg, #A32B22)}
+.dashRing{display:flex; flex-direction:column; align-items:stretch; gap:10px}
+.dashYear .rankVal{font-family:var(--mono); color:var(--ink2)}
