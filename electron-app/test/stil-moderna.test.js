@@ -293,3 +293,89 @@ test('„Външен вид“: „Тъмна“ се избира от кар�
   assert.equal(d.documentElement.dataset.shape, undefined, 'класическият стил маха модерната форма');
   w.close();
 });
+
+/* ------------------- Етап 3: „Системна“ и „На този компютър“ ------------------- */
+test('„Системна“: следва режима на Windows, сменя се на живо и без отговор от системата е „Модерна светла“', async () => {
+  const { dom, state } = await openSetup('2');
+  const w = dom.window, d = w.document;
+  assert.ok(card(d, 'system'), 'картата „Системна“ е на екрана');
+  /** Подменен prefers-color-scheme: тъмен/светъл по желание, със слушател. */
+  let dark = true; const listeners = [];
+  w.matchMedia = (q) => ({ get matches() { return /dark/.test(q) ? dark : false; }, media: q,
+    addEventListener: (ev, fn) => { if (/dark/.test(q)) listeners.push(fn); }, removeEventListener() {} });
+  await w.chooseStyle('system');
+  await settle();
+  assert.equal(state.theme, 'system', 'в базата отива изборът, не конкретната тема — всеки компютър решава сам');
+  assert.equal(d.documentElement.dataset.theme, '9', 'Windows е в тъмен режим → „Тъмна“');
+  assert.equal(d.documentElement.dataset.shape, 'modern');
+  assert.ok(card(d, 'system').classList.contains('on'));
+  assert.ok(!card(d, 'dark').classList.contains('on'), 'отметката е на „Системна“, не на темата, която тя е избрала');
+  dark = false; listeners.forEach(fn => fn());
+  assert.equal(d.documentElement.dataset.theme, '8', 'Windows минава на светъл → „Модерна светла“, без рестарт');
+  w.close();
+
+  const r2 = await openSetup('system');   // прозорец без matchMedia (като jsdom по подразбиране)
+  assert.equal(r2.dom.window.document.documentElement.dataset.theme, '8', 'без системен отговор — „Модерна светла“');
+  r2.dom.window.close();
+});
+
+test('„На този компютър“: размер на интерфейса, текст и анимации — веднага, на място, само за този компютър', async () => {
+  const { dom } = await openSetup('8');
+  const w = dom.window, d = w.document, root = d.documentElement;
+  const seg = (k) => [...d.querySelectorAll(`.uiPrefSeg[data-pref="${k}"] button`)];
+  assert.deepEqual(seg('density').map(b => b.textContent), ['Компактен', 'Стандартен', 'Просторен']);
+  assert.deepEqual(seg('text').map(b => b.textContent), ['Нормален', 'Едър', 'Много едър']);
+  assert.deepEqual(seg('motion').map(b => b.textContent), ['Включени', 'Изключени']);
+  for (const k of ['density', 'text', 'motion']) assert.equal(seg(k).filter(b => b.classList.contains('on')).length, 1);
+  assert.equal(root.dataset.density, undefined, 'по подразбиране — стандартен, без атрибут');
+  d.querySelector('#view [name="place"]').value = 'незаписано';
+  const updatesBefore = (dom.calls['settings.update'] || []).length + (dom.calls['settings.updateTheme'] || []).length;
+
+  w.setUiPref('density', 'compact');
+  w.setUiPref('text', 'xlarge');
+  w.setUiPref('motion', 'off');
+  assert.equal(root.dataset.density, 'compact');
+  assert.equal(root.dataset.text, 'xlarge');
+  assert.equal(root.dataset.motion, 'off');
+  assert.equal(w.motionOff(), true, 'смяната на раздел също спира движението си');
+  assert.equal(seg('density').find(b => b.classList.contains('on')).dataset.val, 'compact');
+  assert.equal(seg('text').find(b => b.classList.contains('on')).getAttribute('aria-pressed'), 'true');
+  assert.equal(d.querySelector('#view [name="place"]').value, 'незаписано', 'формата не се пречертава');
+  assert.equal((dom.calls['settings.update'] || []).length + (dom.calls['settings.updateTheme'] || []).length, updatesBefore,
+    'нищо не отива в общата база');
+
+  w.setUiPref('density', 'гигантски');     // непозната стойност — пренебрегва се
+  w.setUiPref('нещо', 'x');
+  assert.equal(root.dataset.density, 'compact');
+  w.setUiPref('density', 'normal'); w.setUiPref('text', 'normal'); w.setUiPref('motion', 'on');
+  assert.equal(root.dataset.density, undefined);
+  assert.equal(root.dataset.text, undefined);
+  assert.equal(root.dataset.motion, undefined);
+  w.close();
+});
+
+test('етап 3 в стила: размерът и текстът са само за екрана и без прегледа преди печат; анимациите спират без да чакат', () => {
+  const css = noComments(CSS);
+  for (const head of [':where(html[data-density="compact"]) #view{', ':where(html[data-text] body > :not(#printPreview)){']) {
+    const body = screenBlock(head);
+    for (const sel of selectorsOf(body)) {
+      assert.match(sel, /^:where\(html\[data-(density|text)/, 'без :where(...): ' + sel);
+      assert.ok(/body > :not\(#printPreview\)\)/.test(sel) || /\) (#view|#nav a)$/.test(sel), 'може да стигне до прегледа преди печат: ' + sel);
+    }
+  }
+  // Печатът не знае за тях.
+  const print = css.slice(css.indexOf('@media print{'));
+  assert.doesNotMatch(print.slice(0, print.indexOf('\n}\n') + 2), /data-(density|text|motion)/);
+  assert.match(css, /:root\[data-text="large"\]\{--tx:1\.1\}/);
+  assert.match(css, /:root\[data-text="xlarge"\]\{--tx:1\.2\}/);
+  // Анимациите: свършват веднага (не „none“ — нищо не остава невидимо в началото си).
+  const m = css.match(/:root\[data-motion="off"\] \*, [^{]*\{([^}]*)\}/);
+  assert.ok(m, 'правилото за изключени анимации');
+  assert.match(m[1], /animation-duration:1ms !important/);
+  assert.match(m[1], /transition-duration:0s !important/);
+  assert.doesNotMatch(m[1], /animation:none/);
+  assert.match(css, /:root\[data-motion="off"\] \.viewLoading\{animation-delay:\.15s !important\}/, '„Зарежда се…“ пак не мига');
+  // Анимацията при смяна на раздел (в JS) слуша същия ключ.
+  const boot = fs.readFileSync(path.join(__dirname, '..', 'src', 'views', 'bootstrap.js'), 'utf8');
+  assert.match(boot, /window\.motionOff\(\)/);
+});

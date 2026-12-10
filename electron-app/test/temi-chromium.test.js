@@ -217,6 +217,44 @@ test('Chromium: новите теми — контраст навсякъде, �
     assert.equal(pr.body, 'rgb(255, 255, 255)');
     for (const c of [pr.h2, pr.td]) assert.notEqual(c, 'rgb(233, 236, 248)', 'никой текст в документа не е светъл');
 
+    // Етап 3: „Системна“ следва prefers-color-scheme — и при смяна на живо.
+    await pg.emulateMedia({ colorScheme: 'dark' });
+    await pg.evaluate(() => setTheme('system')); await quiet();
+    assert.deepEqual(await pg.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.shape]), ['9', 'modern']);
+    await pg.emulateMedia({ colorScheme: 'light' }); await quiet();
+    assert.equal(await pg.evaluate(() => document.documentElement.dataset.theme), '8', 'Windows светъл → „Модерна светла“, без рестарт');
+
+    // Етап 3: размер на интерфейса и на текста — истинските изчислени стойности.
+    await pg.evaluate(() => { location.hash = '#books'; });
+    await pg.waitForFunction(() => VIEW === 'books' && document.querySelector('#bBody tr')); await quiet();
+    const metric = () => pg.evaluate(() => {
+      const td = document.querySelector('#bBody tr td:nth-child(3)'), cs = getComputedStyle(td);
+      return { pad: cs.paddingTop, font: getComputedStyle(td.closest('table')).fontSize };
+    });
+    const base = await metric();
+    await pg.evaluate(() => setUiPref('density', 'compact'));
+    const compact = await metric();
+    await pg.evaluate(() => setUiPref('density', 'comfy'));
+    const comfy = await metric();
+    assert.ok(parseFloat(compact.pad) < parseFloat(base.pad) && parseFloat(base.pad) < parseFloat(comfy.pad),
+      `редовете: компактен ${compact.pad} < стандартен ${base.pad} < просторен ${comfy.pad}`);
+    await pg.evaluate(() => setUiPref('text', 'xlarge'));
+    const big = await metric();
+    assert.equal(parseFloat(big.font), Math.round(parseFloat(base.font) * 1.2 * 100) / 100, 'текстът в таблицата е 1,2 пъти');
+    await pg.evaluate(() => { setUiPref('density', 'normal'); setUiPref('text', 'normal'); });
+    assert.deepEqual(await metric(), base, 'връщането на „Стандартен/Нормален“ възстановява точно');
+
+    // Етап 3: изключени анимации — смяната на раздел и известието не се движат, но известието пак си отива.
+    await pg.evaluate(() => setUiPref('motion', 'off'));
+    await pg.evaluate(() => { location.hash = '#readers'; });
+    await pg.waitForFunction(() => VIEW === 'readers' && document.querySelector('#rBody tr'));
+    const running = await pg.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' &&
+      (a.effect && a.effect.getTiming ? Number(a.effect.getTiming().duration) > 5 : true)).length);
+    assert.equal(running, 0, 'нито една видима анимация при изключени анимации');
+    await pg.evaluate(() => toast('Проба', 'ok'));
+    await pg.waitForFunction(() => !document.querySelector('#toasts > *'), null, { timeout: 15000 });
+    await pg.evaluate(() => setUiPref('motion', 'on'));
+
     assert.deepEqual(errs, [], 'грешки в страницата');
   } finally {
     await browser.close();

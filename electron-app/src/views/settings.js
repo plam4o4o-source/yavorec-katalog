@@ -391,7 +391,7 @@ async function renderSetup() {
       <div class="styleCards">
         ${UI_STYLES.map(st => {
           const on = themeStyle(s.theme) === st.id;
-          const pv = THEMES.find(x => x.id === (st.theme || (on ? s.theme : lastClassicTheme()))) || THEMES[0];
+          const pv = THEMES.find(x => x.id === (st.id === 'system' ? '8' : (st.theme || (on ? s.theme : lastClassicTheme())))) || THEMES[0];
           return `<div class="styleCard${on ? ' on' : ''}" data-style="${esc(st.id)}">
           <div class="stylePrev ${esc(st.id)}" aria-hidden="true" style="--pv-spine:${pv.spine};--pv-brass:${pv.brass};--pv-paper:${pv.paper}">
             <span class="pvRail"><i></i><i></i><i></i><i></i></span>
@@ -416,6 +416,16 @@ async function renderSetup() {
           <span class="themeSwBrass" style="background:${t.brass}"></span>
           <span class="themeSwName" style="background:${t.paper}">${esc(t.name)}${s.theme === t.id ? ' ✓' : ''}</span>
         </button>`).join('')}
+      </div>
+      <div class="uiPrefs">
+        <div class="uiPrefsHead">На този компютър</div>
+        <div class="hint" style="margin-top:0">Размерът, текстът и анимациите се помнят само тук — другите компютри с тази база не се променят.</div>
+        ${[['density', 'Размер на интерфейса'], ['text', 'Размер на текста'], ['motion', 'Анимации']].map(([k, lbl]) => {
+          const cur = /** @type {Record<string, string>} */ (uiPrefs())[k];
+          return `<div class="uiPrefRow"><span class="uiPrefLbl">${esc(lbl)}</span>
+            <span class="uiPrefSeg" role="group" aria-label="${esc(lbl)}" data-pref="${esc(k)}">${UI_PREF_CHOICES[/** @type {'density'|'text'|'motion'} */ (k)].map(([v, t]) =>
+              `<button type="button" class="${cur === v ? 'on' : ''}" data-val="${esc(v)}" aria-pressed="${cur === v}" onclick="setUiPref('${esc(k)}','${esc(v)}')">${esc(t)}</button>`).join('')}</span></div>`;
+        }).join('')}
       </div>
       <label class="chk" style="margin-top:12px"><input type="checkbox" ${s.scan_sound == null || +s.scan_sound ? 'checked' : ''}
         onchange="setScanSound(this.checked)"><span>Звуков сигнал при сканиране в „Заемане и връщане“ —

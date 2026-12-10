@@ -1341,13 +1341,78 @@ const UI_STYLES = [
   { id: 'modern', name: 'Модерна светла', theme: '8',
     desc: 'Светъл и просторен вид — виолетово-сини акценти, заоблени карти, меки сенки и безсерифен шрифт.' },
   { id: 'dark', name: 'Тъмна', theme: '9',
-    desc: 'Тъмен фон и светъл текст — по-малко блясък при слабо осветление. Печатът и етикетите остават на бяло.' }
+    desc: 'Тъмен фон и светъл текст — по-малко блясък при слабо осветление. Печатът и етикетите остават на бяло.' },
+  { id: 'system', name: 'Системна', theme: 'system',
+    desc: 'Следва светлия или тъмния режим на Windows на всеки компютър: светъл — „Модерна светла“, тъмен — „Тъмна“.' }
 ];
 /** @param {string|null|undefined} themeId */
 function themeStyle(themeId) {
+  if (String(themeId || '') === 'system') return 'system';
   const t = THEMES.find(x => x.id === String(themeId || ''));
   return (t && t.style) || 'classic';
 }
+/* „Системна“ не е своя гама: на всеки компютър става „Модерна светла“ или
+   „Тъмна“ според режима на Windows (prefers-color-scheme). Без отговор от
+   системата — „Модерна светла“. */
+function osPrefersDark() {
+  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return false; }
+}
+/** @param {string} id */
+function resolveTheme(id) {
+  return id === 'system' ? (osPrefersDark() ? '9' : '8') : id;
+}
+
+/* ЛИЧНИТЕ НАСТРОЙКИ НА ТОЗИ КОМПЮТЪР (етап 3): размер на интерфейса, размер
+   на текста и анимации. Не са в базата — тя е обща за всички компютри и
+   структурата ѝ не се пипа, а тези неща зависят от екрана и от човека пред
+   него. Пазят се в хранилището на прозореца; без него важат стойностите по
+   подразбиране и програмата работи както досега. */
+const UI_PREFS_KEY = 'invlib.uiPrefs';
+const UI_PREF_CHOICES = {
+  density: [['compact', 'Компактен'], ['normal', 'Стандартен'], ['comfy', 'Просторен']],
+  text: [['normal', 'Нормален'], ['large', 'Едър'], ['xlarge', 'Много едър']],
+  motion: [['on', 'Включени'], ['off', 'Изключени']]
+};
+/* Последният избор в този прозорец — важи и когато хранилището липсва. */
+/** @type {Record<string, string>|null} */ let UI_PREFS_MEM = null;
+/** @returns {{density:string, text:string, motion:string}} */
+function uiPrefs() {
+  /** @type {Record<string, any>} */ let raw = UI_PREFS_MEM || {};
+  if (!UI_PREFS_MEM) { try { raw = JSON.parse(window.localStorage.getItem(UI_PREFS_KEY) || '{}') || {}; } catch (e) { raw = {}; } }
+  /** @param {'density'|'text'|'motion'} k @param {string} d */
+  const pick = (k, d) => (UI_PREF_CHOICES[k].some(c => c[0] === raw[k]) ? String(raw[k]) : d);
+  return { density: pick('density', 'normal'), text: pick('text', 'normal'), motion: pick('motion', 'on') };
+}
+function applyUiPrefs() {
+  const p = uiPrefs(), root = document.documentElement;
+  if (p.density === 'normal') delete root.dataset.density; else root.dataset.density = p.density;
+  if (p.text === 'normal') delete root.dataset.text; else root.dataset.text = p.text;
+  if (p.motion === 'on') delete root.dataset.motion; else root.dataset.motion = 'off';
+}
+/** Движението е изключено — от Windows (намалено движение) или от тук. */
+function motionOff() {
+  if (document.documentElement.dataset.motion === 'off') return true;
+  try { return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+}
+window.motionOff = motionOff;
+/** @param {string} key @param {string} val */
+function setUiPref(key, val) {
+  if (!Object.prototype.hasOwnProperty.call(UI_PREF_CHOICES, key)) return;
+  const list = UI_PREF_CHOICES[/** @type {'density'|'text'|'motion'} */ (key)];
+  if (!list.some(c => c[0] === val)) return;
+  const p = /** @type {Record<string, string>} */ (uiPrefs());
+  p[key] = val;
+  UI_PREFS_MEM = p;
+  try { window.localStorage.setItem(UI_PREFS_KEY, JSON.stringify(p)); } catch (e) { /* без хранилище — важи до затваряне */ }
+  applyUiPrefs();
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(`#view .uiPrefSeg[data-pref="${key}"] button[data-val]`)).forEach(b => {
+    const on = b.dataset.val === val;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+window.setUiPref = setUiPref;
+applyUiPrefs();
 /* Последната класическа гама се помни на този компютър, за да може картата
    „Класическа“ да върне точно нея след проба с „Модерна светла“. Не е в базата:
    структурата ѝ не се пипа, а при липса се връща гамата по подразбиране. */
@@ -1497,10 +1562,23 @@ function updateBrandSub() {
    стил освен класическия ползва модерната форма (виж края на style.css). */
 function applyTheme() {
   const root = document.documentElement;
-  const id = (SETTINGS_CACHE && SETTINGS_CACHE.theme) || '1';
+  const id = resolveTheme((SETTINGS_CACHE && SETTINGS_CACHE.theme) || '1');
   root.dataset.theme = id;
   if (themeStyle(id) === 'classic') delete root.dataset.shape;
   else root.dataset.shape = 'modern';
+  watchOsTheme();
+}
+/* При „Системна“ смяната на режима в Windows се прилага веднага, без
+   рестарт. Слушателят се слага веднъж и сам проверява избраната тема. */
+let OS_THEME_WATCHED = false;
+function watchOsTheme() {
+  if (OS_THEME_WATCHED || typeof window.matchMedia !== 'function') return;
+  OS_THEME_WATCHED = true;
+  try {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const on = () => { if (SETTINGS_CACHE && SETTINGS_CACHE.theme === 'system') applyTheme(); };
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', on);
+  } catch (e) { /* без системен режим — остава „Модерна светла“ */ }
 }
 // Заглавната част на всеки официален документ за печат. Празните полета отпадат,
 // вместо да оставят празни редове — така документът изглежда правилно и при

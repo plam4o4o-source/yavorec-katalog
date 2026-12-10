@@ -1999,7 +1999,7 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
 /* „Настройки → Външен вид“: карти на стиловете с умалено копие на екрана.
    Копието е рисувано с CSS от цветовете на темата (--pv-*), без картинки —
    така винаги съвпада с истинските цветове и не тежи на инсталатора. */
-.styleCards{display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px}
+.styleCards{display:grid; grid-template-columns:repeat(auto-fill,minmax(225px,1fr)); gap:14px}
 .styleCard{border:2px solid var(--rule); border-radius:8px; background:var(--paper2); overflow:hidden; display:flex; flex-direction:column}
 .styleCard.on{border-color:var(--brass)}
 .styleBody{padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px; flex:1}
@@ -2033,3 +2033,91 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
 .stylePrev.dark .pvTable{background:#161C30; border-color:#283152; border-radius:6px}
 .stylePrev.dark .pvTable i{border-radius:3px; background:#283152}
 .stylePrev.dark .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6857EC,#4A62D8)}
+.stylePrev.system{position:relative}
+.stylePrev.system .pvRail{background:linear-gradient(180deg,#1B1846,var(--pv-spine))}
+.stylePrev.system .pvCards i, .stylePrev.system .pvTable{border-radius:6px; border-color:rgba(60,52,160,.10)}
+.stylePrev.system .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6A52F2,#4664EA)}
+/* Половината копие е тъмно — „Системна“ е или едното, или другото. */
+.stylePrev.system::after{
+  content:''; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(118deg,transparent 52%,rgba(9,13,25,.86) 52%);
+}
+
+/* „На този компютър“: превключватели с по няколко стойности. */
+.uiPrefs{margin-top:16px; padding-top:12px; border-top:1px solid var(--rule)}
+.uiPrefsHead{font-weight:700; font-size:13.5px; color:var(--ink); margin-bottom:2px}
+.uiPrefRow{display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:10px}
+.uiPrefLbl{flex:0 0 170px; font-size:13px; color:var(--ink2)}
+.uiPrefSeg{display:inline-flex; border:1px solid var(--field); border-radius:8px; overflow:hidden; background:var(--paper2)}
+.uiPrefSeg button{border:0; border-left:1px solid var(--field); background:transparent; color:var(--ink);
+  padding:6px 14px; font:inherit; font-size:13px; cursor:pointer}
+.uiPrefSeg button:first-child{border-left:0}
+.uiPrefSeg button:hover{background:var(--paper3)}
+.uiPrefSeg button.on{background:var(--brass); color:#fff; font-weight:600}
+
+/* ---------- Размер на интерфейса (етап 3, личната настройка на компютъра) ----------
+   html[data-density="compact" | "comfy"]; без атрибут — стандартният. Същите
+   правила като при модерната форма: само екранът, без прегледа преди печат, под
+   :where(...) и по-късно във файла — тоест печелят над формата и над основния
+   стил, но не и над по-специфичните правила за отделни таблици. */
+@media screen{
+  :where(html[data-density="compact"]) #view{padding:14px 20px 28px}
+  :where(html[data-density="compact"]) #nav a{padding:4px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .card{padding:12px 14px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .kpi{padding:11px 13px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .btn{padding:6px 11px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) table.ledger th{padding:7px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) table.ledger td{padding:5px 10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .toolbar{gap:7px; margin-bottom:10px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) .field{margin-bottom:8px}
+  :where(html[data-density="compact"] body > :not(#printPreview)) :is(.cards,.kpis){gap:10px}
+
+  :where(html[data-density="comfy"]) #view{padding:30px 38px 50px}
+  :where(html[data-density="comfy"]) #nav a{padding:8px 12px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .card{padding:24px 26px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .kpi{padding:22px 24px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .btn{padding:10px 18px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) table.ledger th{padding:13px 16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) table.ledger td{padding:13px 16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .toolbar{gap:13px; margin-bottom:18px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) .field{margin-bottom:16px}
+  :where(html[data-density="comfy"] body > :not(#printPreview)) :is(.cards,.kpis){gap:18px}
+}
+
+/* ---------- Размер на текста ----------
+   Само текстът, не цялата подредба (за всичко заедно е „Изглед → Увеличи“).
+   --tx е множителят; основните размери са тези от основния стил. */
+:root[data-text="large"]{--tx:1.1}
+:root[data-text="xlarge"]{--tx:1.2}
+@media screen{
+  :where(html[data-text] body > :not(#printPreview)){font-size:calc(14px * var(--tx))}
+  :where(html[data-text]) #nav a{font-size:calc(13.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) table.ledger{font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) table.ledger th{font-size:calc(11px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .btn{font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .btn.sm{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) :is(.field input, .field select, .field textarea, .toolbar input[type=text], .toolbar input[type=search], .toolbar select){font-size:calc(13px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .field label{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .hint{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .sub{font-size:calc(12px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .note{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .chk{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .kpi-lbl{font-size:calc(12.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .kpi-extra{font-size:calc(11.5px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .fh{font-size:calc(11px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .card h3{font-size:calc(16px * var(--tx))}
+  :where(html[data-text] body > :not(#printPreview)) .toast{font-size:calc(14.5px * var(--tx))}
+}
+
+/* ---------- Анимации: изключени ----------
+   Същото като намаленото движение на Windows, но от „Външен вид“ на този
+   компютър. Нищо не изчезва и нищо не чака край на анимация — всяко движение
+   просто свършва веднага. Анимацията при смяна на раздел е в JavaScript и
+   слуша motionOff() в core.js. */
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after{
+  animation-duration:1ms !important; animation-delay:0s !important; animation-iteration-count:1 !important;
+  transition-duration:0s !important; transition-delay:0s !important; scroll-behavior:auto !important;
+}
+/* Изключение: надписът „Зарежда се…“ се появява със закъснение НАРОЧНО — бързо
+   зареденият раздел изобщо не мига. Това не е движение и остава. */
+:root[data-motion="off"] .viewLoading{animation-delay:.15s !important}
