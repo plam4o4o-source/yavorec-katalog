@@ -61,9 +61,9 @@ function allThemes() {
   return themes;
 }
 
-test('style.css съдържа точно 7 теми и всяка носи пълния набор цветови променливи', () => {
+test('style.css съдържа точно 8 теми и всяка носи пълния набор цветови променливи', () => {
   const themes = allThemes();
-  assert.deepEqual(Object.keys(themes).sort(), ['1', '2', '3', '4', '5', '6', '7']);
+  assert.deepEqual(Object.keys(themes).sort(), ['1', '2', '3', '4', '5', '6', '7', '8']);
   for (const [id, v] of Object.entries(themes)) {
     for (const key of ['paper', 'paper2', 'spine', 'brass', 'brassL', 'brassD']) {
       assert.ok(v[key], `тема ${id} няма --${key}`);
@@ -115,7 +115,7 @@ test('THEMES в core.js и цветовете в style.css не се разми�
   const themes = allThemes();
   const block = CORE_JS.match(/const THEMES = \[([\s\S]*?)\];/)[1];
   const rows = [...block.matchAll(/id:\s*'(\d)'[^}]*?spine:\s*'(#[0-9A-Fa-f]{6})'[^}]*?brass:\s*'(#[0-9A-Fa-f]{6})'[^}]*?paper:\s*'(#[0-9A-Fa-f]{6})'/g)];
-  assert.equal(rows.length, 7, 'очакват се 7 реда в THEMES');
+  assert.equal(rows.length, 8, 'очакват се 8 реда в THEMES (7 класически гами + Модерна светла)');
   for (const [, id, spine, brass, paper] of rows) {
     assert.equal(spine.toUpperCase(), themes[id].spine.toUpperCase(), `тема ${id}: spine се разминава`);
     assert.equal(brass.toUpperCase(), themes[id].brass.toUpperCase(), `тема ${id}: brass се разминава`);

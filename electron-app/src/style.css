@@ -102,6 +102,20 @@ html[data-theme="7"]{ /* InvLib — новата визуална идентич
   --brass:#0A8285; --brassL:#4DD0D2; --brassD:#065456;
   --field:#808B96;
 }
+html[data-theme="8"]{ /* Модерна светла (етап 1 от новата визуална система).
+  За разлика от темите 1–7 това не е само цветова гама: заедно с цветовете тук
+  вървят и правилата за форма в края на файла (заоблени карти, меки сенки,
+  безсерифни заглавия), всичките под html[data-theme="8"]. Цветовете минават
+  през същите прагове като останалите теми (test/fixes-theme-contrast.test.js):
+  #fff върху --brass, --brassD върху хартията, --spine текст върху --brassL,
+  текстът в лентата върху --spine, --field като рамка на поле. */
+  --paper:#F4F5FB; --paper2:#FFFFFF; --paper3:#EEF0FA; --rule:#E4E7F2; --rule2:#CFD4E6;
+  --ink:#161A2E; --ink2:#474E69; --ink3:#5A6180;
+  --spine:#17153B; --spine2:#1F1C4D; --spine3:#322E6B;
+  --brass:#5B45E0; --brassL:#B7A9FF; --brassD:#4330B8;
+  --field:#7D85A0;
+  --sh:0 1px 2px rgba(22,26,46,.05),0 14px 32px -18px rgba(60,52,160,.28);
+}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;height:100%}
 body{
@@ -1838,3 +1852,87 @@ tr.revokedRow > td .badge, tr.revokedRow > td b{text-decoration:none}
    поправка. Различава се на пръв поглед от поле за писане, иначе библиотекарката
    пробва да го смени и не разбира защо не става. */
 .field input[readonly]{background:var(--paper3); color:var(--ink2); cursor:default}
+
+/* ---------- Модерна светла (тема 8): формата ----------
+   Цветовете са в блока html[data-theme="8"] горе; тук е онова, което я прави
+   различен СТИЛ, а не само друга гама. Три правила при писането:
+   1) Всичко е под :where(...) — обвивката не добавя тежест, тоест всяко правило
+      тук е точно толкова силно, колкото основното, което замества, и печели само
+      защото стои по-късно. По-специфичните правила за отделни регистри
+      (.ibTable, .readersTable…) продължават да важат.
+   2) Обхватът е „всичко в body освен #printPreview“: прегледът преди печат
+      показва листа такъв, какъвто ще излезе, и не бива да следва темата.
+   3) Само @media screen — на хартия документите излизат точно както досега. */
+@media screen{
+  :where(html[data-theme="8"] body > :not(#printPreview)){
+    --sans:'Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,sans-serif;
+    --serif:var(--sans);
+  }
+  /* Официалните документи и читателските карти пазят серифния шрифт и в
+     прегледите вътре в програмата — така изглеждат и на листа. */
+  :where(html[data-theme="8"]) :is(.pdoc,.rcard){--serif:Georgia,'Times New Roman',serif}
+  :where(html[data-theme="8"]) #rail{background:linear-gradient(180deg,#1B1846 0%,#17153B 55%,#131032 100%); border-right:1px solid var(--spine3)}
+  :where(html[data-theme="8"]) #nav a{border-radius:10px}
+  :where(html[data-theme="8"]) #topbar{padding:18px 32px 14px; box-shadow:none}
+  :where(html[data-theme="8"]) #topbar h1{font-weight:700; font-size:24px; letter-spacing:-.01em}
+  :where(html[data-theme="8"]) #topbar h1::after{display:none}
+  :where(html[data-theme="8"]) #view{padding:24px 32px 44px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .card{border-radius:16px; padding:20px 22px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .wrap{border-radius:16px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .kpi{border-left-width:1px; border-radius:16px; padding:18px 20px; gap:16px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .kpi-ico{
+    width:46px; height:46px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    opacity:1; background:color-mix(in srgb, var(--brass) 10%, var(--paper2));
+  }
+  :where(html[data-theme="8"] body > :not(#printPreview)) .kpi.warn .kpi-ico{background:var(--redL)}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .kpi.ok .kpi-ico{background:var(--greenL)}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .kpi-num{font-size:28px; letter-spacing:-.02em}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .btn{border-radius:10px; padding:9px 16px; font-weight:500}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .btn.sm{border-radius:8px; padding:5px 11px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .btn.pri{
+    background:linear-gradient(135deg,#6A52F2,#4664EA); border-color:transparent;
+    box-shadow:0 6px 16px -8px var(--brass);
+  }
+  :where(html[data-theme="8"] body > :not(#printPreview)) .btn.pri:hover{background:linear-gradient(135deg,#5B45E0,#3A56D4)}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger th{padding:12px 14px; letter-spacing:.07em; border-bottom:1px solid var(--rule); background:#F7F8FD}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger td{padding:11px 14px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger tbody tr:nth-child(even){background:transparent}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger tbody tr:nth-child(even) td.actsCell{background:var(--paper2)}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger tbody tr:hover{background:#F3F1FF}
+  :where(html[data-theme="8"] body > :not(#printPreview)) table.ledger tbody tr:hover td.actsCell{background:#F3F1FF}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .badge{border-radius:999px; padding:3px 10px; font-weight:600; font-size:11.5px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) :is(.field input, .field select, .field textarea, .toolbar select, .toolbar input[type=text], .toolbar input[type=search]){border-radius:10px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .note{border-radius:0 12px 12px 0}
+  :where(html[data-theme="8"] body > :not(#printPreview)) input.scan{border-radius:12px}
+  :where(html[data-theme="8"] body > :not(#printPreview)) .modal{border-radius:18px; border-top:0}
+}
+
+/* „Настройки → Външен вид“: карти на стиловете с умалено копие на екрана.
+   Копието е рисувано с CSS от цветовете на темата (--pv-*), без картинки —
+   така винаги съвпада с истинските цветове и не тежи на инсталатора. */
+.styleCards{display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:14px}
+.styleCard{border:2px solid var(--rule); border-radius:8px; background:var(--paper2); overflow:hidden; display:flex; flex-direction:column}
+.styleCard.on{border-color:var(--brass)}
+.styleBody{padding:10px 12px 12px; display:flex; flex-direction:column; gap:6px; flex:1}
+.styleBody .hint{margin:0; flex:1}
+.styleBody .styleBtn{align-self:flex-start}
+.styleName{font-weight:700; font-size:14px; color:var(--ink)}
+.stylePrev{display:flex; height:112px; background:var(--pv-paper); border-bottom:1px solid var(--rule)}
+.stylePrev i{display:block}
+.pvRail{flex:0 0 22%; background:var(--pv-spine); padding:10px 6px; display:flex; flex-direction:column; gap:5px}
+.pvRail i{height:5px; border-radius:2px; background:rgba(255,255,255,.35)}
+.pvRail i:first-child{background:var(--pv-brass); opacity:.9}
+.pvMain{flex:1; display:flex; flex-direction:column; gap:6px; padding:0 0 8px}
+.pvTop{display:block; height:16px; background:#fff; border-bottom:1px solid rgba(0,0,0,.07)}
+.pvCards{display:flex; gap:5px; padding:0 8px}
+.pvCards i{flex:1; height:22px; background:#fff; border:1px solid rgba(0,0,0,.08); border-left:3px solid var(--pv-brass); border-radius:2px}
+.pvTable{display:flex; flex-direction:column; gap:3px; margin:0 8px; padding:4px; background:#fff; border:1px solid rgba(0,0,0,.08); border-radius:2px}
+.pvTable i{height:5px; background:rgba(0,0,0,.08)}
+.pvBtn{display:block; width:30%; height:10px; margin:0 8px; background:var(--pv-brass); border-radius:2px}
+.stylePrev.modern .pvRail{background:linear-gradient(180deg,#1B1846,var(--pv-spine))}
+.stylePrev.modern .pvRail i{border-radius:4px}
+.stylePrev.modern .pvTop{border-bottom-color:transparent}
+.stylePrev.modern .pvCards i{border:1px solid rgba(60,52,160,.10); border-radius:6px; box-shadow:0 4px 8px -6px rgba(60,52,160,.5)}
+.stylePrev.modern .pvTable{border-radius:6px; border-color:rgba(60,52,160,.10)}
+.stylePrev.modern .pvTable i{border-radius:3px; background:rgba(60,52,160,.08)}
+.stylePrev.modern .pvBtn{border-radius:6px; background:linear-gradient(135deg,#6A52F2,#4664EA)}

@@ -1323,10 +1323,49 @@ const THEMES = [
   // по-тъмен тон от брандовия Teal #0EA5A8 нарочно: под бял текст точният Teal
   // дава 3.01:1, под прага на WCAG AA. Виж бележката при html[data-theme="7"]
   // в style.css — стойността тук трябва да съвпада с тази там.
-  { id: '7', name: 'InvLib', spine: '#1E3A8A', brass: '#0A8285', paper: '#F8FAFC' }
+  { id: '7', name: 'InvLib', spine: '#1E3A8A', brass: '#0A8285', paper: '#F8FAFC' },
+  // Модерна светла — отделен СТИЛ, не още една гама на класическия: носи и
+  // своите правила за форма (виж края на style.css). Затова не се показва като
+  // кръгче между класическите гами, а като отделна карта в „Външен вид“.
+  { id: '8', name: 'Модерна светла', spine: '#17153B', brass: '#5B45E0', paper: '#F4F5FB', style: 'modern' }
 ];
+/* Стиловете в „Настройки → Външен вид“. Класическият е досегашният вид с
+   неговите седем гами; съществуващите инсталации остават на него, докато
+   някой не избере друго. */
+const UI_STYLES = [
+  { id: 'classic', name: 'Класическа',
+    desc: 'Досегашният вид на програмата — серифни заглавия, плътни линии и седем цветови гами по избор.' },
+  { id: 'modern', name: 'Модерна светла', theme: '8',
+    desc: 'Светъл и просторен вид — виолетово-сини акценти, заоблени карти, меки сенки и безсерифен шрифт.' }
+];
+/** @param {string|null|undefined} themeId */
+function themeStyle(themeId) {
+  const t = THEMES.find(x => x.id === String(themeId || ''));
+  return (t && t.style) || 'classic';
+}
+/* Последната класическа гама се помни на този компютър, за да може картата
+   „Класическа“ да върне точно нея след проба с „Модерна светла“. Не е в базата:
+   структурата ѝ не се пипа, а при липса се връща гамата по подразбиране. */
+const CLASSIC_KEY = 'invlib.classicTheme';
+function lastClassicTheme() {
+  let v = null;
+  try { v = window.localStorage.getItem(CLASSIC_KEY); } catch (e) { v = null; }
+  const t = THEMES.find(x => x.id === v && !x.style);
+  return t ? t.id : '7';
+}
+/** @param {string} styleId */
+async function chooseStyle(styleId) {
+  const st = UI_STYLES.find(x => x.id === styleId);
+  if (!st) return;
+  const cur = (SETTINGS_CACHE && SETTINGS_CACHE.theme) || '1';
+  if (themeStyle(cur) === styleId) return;
+  await setTheme(st.theme || lastClassicTheme());
+}
+window.chooseStyle = chooseStyle;
 async function setTheme(id) {
   await call(window.api.settings.updateTheme(id));
+  const chosen = THEMES.find(x => x.id === String(id));
+  if (chosen && !chosen.style) { try { window.localStorage.setItem(CLASSIC_KEY, chosen.id); } catch (e) { /* само удобство */ } }
   markSaved();
   await loadSettingsCache();
   /* ТЕМАТА НЕ ПРЕЧЕРТАВА ФОРМАТА (v2.4.71, кръг 45, находка С7).
@@ -1347,6 +1386,19 @@ async function setTheme(id) {
       const t = THEMES.find(x => x.id === b.dataset.themeId);
       const nm = b.querySelector('.themeSwName');
       if (nm && t) nm.textContent = t.name + (on ? ' ✓' : '');
+    });
+    const style = themeStyle(String(id));
+    const pv = /** @type {HTMLElement|null} */ (document.querySelector('#view .styleCard[data-style="classic"] .stylePrev'));
+    if (pv && chosen && !chosen.style) {
+      pv.style.setProperty('--pv-spine', chosen.spine);
+      pv.style.setProperty('--pv-brass', chosen.brass);
+      pv.style.setProperty('--pv-paper', chosen.paper);
+    }
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#view .styleCard[data-style]')).forEach(c => {
+      const on = c.dataset.style === style;
+      c.classList.toggle('on', on);
+      const b = c.querySelector('.styleBtn');
+      if (b) { b.textContent = on ? '✓ Избрана' : 'Избери'; b.classList.toggle('pri', !on); /** @type {HTMLButtonElement} */ (b).disabled = on; }
     });
   }
 }

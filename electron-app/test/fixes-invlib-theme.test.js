@@ -44,7 +44,9 @@ test('html[data-theme="7"] в style.css съществува и пази същ�
 test('THEMES в core.js и data-theme блоковете в style.css имат точно същия брой и същите id-та', () => {
   const themesBlock = CORE_JS.match(/const THEMES = \[([\s\S]*?)\];/)[1];
   const jsIds = [...themesBlock.matchAll(/id:\s*'(\d+)'/g)].map(m => m[1]).sort();
-  const cssIds = [...STYLE_CSS.matchAll(/html\[data-theme="(\d+)"\]/g)].map(m => m[1]).sort();
+  // Само отварящите блокове с цветовете (`html[data-theme="N"]{`): тема 8 има и
+  // правила за форма под :where(html[data-theme="8"]) — те не са отделни теми.
+  const cssIds = [...STYLE_CSS.matchAll(/html\[data-theme="(\d+)"\]\{/g)].map(m => m[1]).sort();
   // Тема "1" е зададена директно в :root (без html[data-theme="1"] блок) —
   // затова CSS страната ще има точно с едно id по-малко от JS страната.
   const expectedCssIds = jsIds.filter(id => id !== '1');

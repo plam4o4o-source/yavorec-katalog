@@ -388,8 +388,30 @@ async function renderSetup() {
       `<span class="chip">v${esc(String((APP_CREDIT_TEXT.match(/v([\d.]+)/) || [])[1] || ''))}</span>`)}
     ${setupCard('Външен вид', `
       <div class="hint" style="margin-top:0;margin-bottom:10px">Избраната тема се прилага веднага на всички компютри, които ползват тази база данни.</div>
+      <div class="styleCards">
+        ${UI_STYLES.map(st => {
+          const on = themeStyle(s.theme) === st.id;
+          const pv = THEMES.find(x => x.id === (st.theme || (on ? s.theme : lastClassicTheme()))) || THEMES[0];
+          return `<div class="styleCard${on ? ' on' : ''}" data-style="${esc(st.id)}">
+          <div class="stylePrev ${esc(st.id)}" aria-hidden="true" style="--pv-spine:${pv.spine};--pv-brass:${pv.brass};--pv-paper:${pv.paper}">
+            <span class="pvRail"><i></i><i></i><i></i><i></i></span>
+            <span class="pvMain"><span class="pvTop"></span>
+              <span class="pvCards"><i></i><i></i><i></i></span>
+              <span class="pvTable"><i></i><i></i><i></i></span>
+              <span class="pvBtn"></span></span>
+          </div>
+          <div class="styleBody">
+            <div class="styleName">${esc(st.name)}</div>
+            <div class="hint">${esc(st.desc)}</div>
+            <button type="button" class="btn sm styleBtn${on ? '' : ' pri'}" ${on ? 'disabled' : ''}
+              onclick="chooseStyle('${esc(st.id)}')">${on ? '✓ Избрана' : 'Избери'}</button>
+          </div>
+        </div>`;
+        }).join('')}
+      </div>
+      <div class="hint" style="margin:14px 0 8px">Цветова гама на класическия стил (изборът на гама включва и класическия стил):</div>
       <div class="themeRow">
-        ${THEMES.map(t => `<button type="button" class="themeSw${s.theme === t.id ? ' on' : ''}" data-theme-id="${esc(t.id)}" onclick="setTheme('${t.id}')" title="${esc(t.name)}">
+        ${THEMES.filter(t => !t.style).map(t => `<button type="button" class="themeSw${s.theme === t.id ? ' on' : ''}" data-theme-id="${esc(t.id)}" onclick="setTheme('${t.id}')" title="${esc(t.name)}">
           <span class="themeSwSpine" style="background:${t.spine}"></span>
           <span class="themeSwBrass" style="background:${t.brass}"></span>
           <span class="themeSwName" style="background:${t.paper}">${esc(t.name)}${s.theme === t.id ? ' ✓' : ''}</span>
