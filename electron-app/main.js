@@ -2453,7 +2453,7 @@ require('./handlers/kdbf')(ipcMain, { getDb: () => db, run, yearOf });
 /* Съгласуване на фондовите числа (v2.4.57) — сравнява ключовете, по които
    различните екрани броят фонда, и казва на библиотекаря КОГА и ЗАЩО се
    разминават. Виж дългата бележка в handlers/fund-check.js. */
-require('./handlers/fund-check')(ipcMain, { getDb: () => db, run, logAudit, yearOf });
+require('./handlers/fund-check')(ipcMain, { getDb: () => db, run, logAudit, yearOf, today }); // today — Н9 (v2.4.96): „дата на вписване в бъдещето“ по местния ден
 
 /* ---------------- Читатели ---------------- */
 require('./handlers/readers')(ipcMain, {
@@ -2465,6 +2465,12 @@ require('./handlers/readers')(ipcMain, {
      по чл. 17 (handlers/gdpr.js). Модулът има резервен път през
      require('./loans'), но зависимостта трябва да се вижда тук. */
   activateHoldOnReturn: (bookId) => activateHoldOnReturn(bookId),
+  /* v2.4.96 (Н2): при смяна на категорията на дете, навършило 14 г., картонът
+     казва как ще се сменят срокът, лимитът и продълженията — по ИСТИНСКИТЕ
+     правила от handlers/circ-rules.js. Те се регистрират по-долу, затова се
+     подават обвити в стрелкова функция (изпълнява се чак при смяната, когато
+     const-ът отдавна е инициализиран — същото като closedDaysBetween на актовете). */
+  circRule: (category) => circRule(category),
   /* v2.4.71 (находка М4): изтриването на читател, което освобождава заделена
      книга, я прави „налична“ — и онлайн каталогът трябва да го разбере (при
      заличаването по ОРЗД същото вече става в handlers/gdpr.js). */
@@ -2486,7 +2492,10 @@ require('./handlers/print')(ipcMain, {
 /* ---------------- Читателска сметка (Koha: accountlines) ----------------
    amount > 0 = начислено (дължи се), amount < 0 = платено. Балансът е SUM(amount).
    Не е касов модул — само дневник на движенията + квитанция за печат. */
-require('./handlers/account')(ipcMain, { getDb: () => db, run, logAudit, today });
+/* getCurrentUser (v2.4.96, Н5): всеки ред в сметката пази служителя, който го е
+   записал — дневният отчет на касата разделя приетите пари по служител. Getter,
+   защото CURRENT_USER се сменя от лентата горе. */
+require('./handlers/account')(ipcMain, { getDb: () => db, run, logAudit, today, getCurrentUser: () => CURRENT_USER });
 
 /* ---------------- Предложения за покупка от читатели (Koha: suggestions) ----------------
    заявено → одобрено → поръчано → получено/отказано. При „получено" може да се закачи
@@ -2650,7 +2659,15 @@ require('./handlers/inventory-sessions')(ipcMain, {
    ползва все още неизвадената "Настройки" (settings:noticeDefaults). */
 const { DEFAULT_NOTICE_SUBJECT, DEFAULT_NOTICE_BODY, DEFAULT_NOTICE_SMS, NOTICE_PLACEHOLDERS } =
   require('./handlers/notices')(ipcMain, {
-    getDb: () => db, run, today, LOAN_SELECT, EUR_RATE, isValidEmail, shell, effectiveDaysLate
+    getDb: () => db, run, today, LOAN_SELECT, EUR_RATE, isValidEmail, shell, effectiveDaysLate,
+    /* v2.4.96 (Н7): регистърът на напомнянията пази кой служител е отпечатал или
+       изпратил писмото, а изпращането в приложението оставя ред в одитната следа. */
+    getCurrentUser: () => CURRENT_USER, logAudit,
+    /* v2.4.96 (Н7, „Изпрати и в приложението“): вратата на онлайн достъпа (кодът
+       за активация) и насрочването на изпращането към моста. И двете идват от
+       handlers/online-access.js, регистриран ПО-ГОРЕ в този файл — тук вече са
+       готови стойности, не обвивки. */
+    onlineActivated, scheduleOnlineSync
   });
 
 /* ---------------- МЗС ---------------- */

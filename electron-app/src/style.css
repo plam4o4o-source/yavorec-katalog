@@ -959,6 +959,26 @@ table.ledger .num{font-family:var(--mono); font-size:inherit; font-weight:400; c
 .isbnRow{display:flex; gap:6px}
 .isbnRow input{min-width:0}
 .isbnRow .btn{flex:0 0 auto; padding:8px 10px; font-size:12px}
+/* „Покажи паролата“ (v2.4.96, Н18) — окото стои ВЪТРЕ в полето, вдясно; полето
+   оставя място за него. Цветът е --ink2 (текстът на етикетите) върху фона на
+   полето — същата двойка, която вече минава AA във всеки стил; при фокус —
+   кантът на фокуса на полетата. 32×32 px — достатъчно за пръст и за мишка. */
+.pwWrap{position:relative}
+.pwWrap input{padding-right:40px}
+.pwEye{position:absolute; right:3px; top:50%; transform:translateY(-50%); width:32px; height:32px;
+  display:flex; align-items:center; justify-content:center; padding:0; border:none; border-radius:4px;
+  background:transparent; color:var(--ink2); cursor:pointer}
+.pwEye svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
+.pwEye:hover{color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent)}
+.pwEye:focus-visible{outline:2px solid var(--brass); outline-offset:1px}
+.pwEye.on{color:var(--ink)}
+/* Бележките за качеството в картона на книгата (v2.4.96, Н9) — .note.w с
+   кратък списък; редът е „какво липсва“ (удебелено) + „какво да се направи“. */
+.qNotes ul{margin:4px 0 0; padding-left:18px}
+.qNotes li{margin:3px 0}
+.qNotes .qGo{margin-left:4px; padding:1px 7px; font-size:11.5px; vertical-align:baseline}
+.qNotes .qImp{color:var(--ink); font-weight:600}
+.qNotes .qDeacc{margin-top:3px}
 /* minmax(0,1fr), а НЕ голо 1fr (v2.4.54). „1fr“ е съкращение на minmax(AUTO,1fr):
    долната граница е най-малката ширина, при която съдържанието още не се реже. Едно
    дълго заглавие в картата („Записки по българските въстания. Том първи, дял втори…“)

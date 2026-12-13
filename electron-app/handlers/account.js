@@ -28,6 +28,116 @@ function assertLineDate(date, what) {
   }
 }
 
+/* КОЙ Е ЗАПИСАЛ РЕДА — СЛУЖИТЕЛЯТ ОТ ГОРНАТА ЛЕНТА (v2.4.96, Н5).
+   =====================================================================
+   (а) КАКВО СТАВАШЕ ДОТУК. Редът в account_lines казваше кога, на кого, какво и
+       колко — но не и КОЙ е взел парите. Двама служители на гишето през деня
+       (или библиотекар и читалищен секретар, който приема годишните такси) и
+       вечерта в касата има 37,40 €, а сметките казват 39,90 €: кой е приел
+       плащането, което липсва, програмата не знаеше. Името стоеше само в
+       одитната следа (audit_log.user), без връзка с реда.
+   (б) ЗАЩО Е ЛОШО. Касовият отчет (Koha 26.11 — cash-up, bugs 33501 и 40445)
+       сверява приетото с преброеното ПО СЛУЖИТЕЛ: касиерът се подписва за
+       своите пари. Без служител на реда такъв отчет е невъзможен, а разликата
+       в касата остава ничия.
+   (в) ЗАЩО ТОЧНО ТАКА. Всеки от четирите INSERT-а в този файл пише
+       `employee` = служителят от лентата горе в мига на записа. Двата от тях
+       (chargeLost, chargeOverdueFine) са ИЗНЕСЕНИ функции — викат ги
+       заеманията (handlers/loans.js) и актът по чл. 30, т. 5
+       (handlers/deaccession-acts.js) по референция, с подаден `db`, без deps.
+       Да им се подава служителят от всеки викащ би значело да се пипнат шест
+       извиквания в два чужди модула и при всяко ново — пак, а забравеното
+       извикване би записало NULL без дума. Затова getter-ът се ЗАПОМНЯ тук,
+       на ниво модул, когато main.js регистрира обработчиците
+       (deps.getCurrentUser); изнесените функции го четат оттук. Getter, а не
+       стойност, защото служителят се сменя от лентата, докато програмата
+       работи. Преди регистрацията (изолиран тест на заеманията) getter-ът
+       връща null — редът остава без служител, както заварените, и касовият
+       отчет го казва с думи, вместо да го припише на някого.
+       Празна лента („Служител: (изберете)“) също е NULL — не празен низ:
+       отчетът групира по служител и два вида „никой“ биха били два реда. */
+let currentEmployeeGetter = /** @type {() => unknown} */ (() => null);
+function employeeNow() {
+  const name = String(currentEmployeeGetter() ?? '').trim();
+  return name || null;
+}
+
+/* КАК СЕ РАЗНАСЯТ ПЛАЩАНИЯТА ПО ЗАДЪЛЖЕНИЯТА — ЕДНО ПРАВИЛО (v2.4.96, Н5).
+   =====================================================================
+   (а) КАКВО СТАВАШЕ ДОТУК. Плащането не носи вид („платих 5 €“ и толкова), а
+       въпросът „за какво са платени парите“ се задава на три места: покритието
+       на едно начисление (chargeCoverage по-долу — актът по чл. 30, т. 5),
+       „Събрани обезщетения“ в статистиката (handlers/stats.js, stats:report) и
+       сега — касовият отчет по видове. Първите две бяха написани поотделно,
+       всяко със свой цикъл, и бележките им се заклеваха, че „подредбата е
+       буквално същата“.
+   (б) ЗАЩО Е ЛОШО. Касовият отчет, който казва „2,40 € за забава“, и годишният
+       отчет, който за същите пари казва „годишна такса“, правят касата
+       непроверима — проверяващият слага двата листа един до друг.
+   (в) ЗАЩО ТОЧНО ТАКА. Правилото е изнесено тук, в ЕДНА функция, и
+       chargeCoverage вече я ползва; касовият отчет (handlers/stats.js,
+       reports:run 'cash_report') — също. Правилото е непроменено:
+         • по читател, по дата; в рамките на един ден начисленията преди
+           плащанията, после по номер на реда;
+         • плащането покрива НАЙ-СТАРОТО непокрито задължение първо;
+         • надплатеното е аванс (кредит, помни кое плащане го е дало) и покрива
+           следващото начисление — парите са „за“ него, щом то се появи (както
+           в stats:report: кредитът помни годината на плащането).
+       Смята се в ЦЕЛИ СТОТИНКИ, не в REAL: касовият отчет трябва да се събира
+       до стотинка — сборът по видове = сборът по служители = общото, а
+       3 × 1,10 в REAL не е 3,30. Сумите в базата са закръглени при записа
+       (toCents), тоест цели стотинки не губят нищо.
+       Връща { charges: Map(id → {type, cents, left}), payments: Map(id →
+       {cents, byType: Map(вид → стотинки), advance}) } — `advance` е частта от
+       плащането, която към днес не покрива нищо. Редовете може да са на много
+       читатели — групирането и подредбата са тук. */
+function allocateAccountLines(lines) {
+  const cents = (v) => Math.round(Math.abs(Number(v) || 0) * 100);
+  const byReader = new Map();
+  for (const l of lines) {
+    if (!byReader.has(l.reader_id)) byReader.set(l.reader_id, []);
+    byReader.get(l.reader_id).push(l);
+  }
+  const charges = new Map();
+  const payments = new Map();
+  for (const list of byReader.values()) {
+    list.sort((a, b) => (String(a.date) < String(b.date) ? -1 : String(a.date) > String(b.date) ? 1 : 0)
+      || ((a.kind === 'начисление' ? 0 : 1) - (b.kind === 'начисление' ? 0 : 1))
+      || (Number(a.id) - Number(b.id)));
+    const queue = [];
+    const credits = []; // [{ pay, left }] — по реда на плащанията
+    for (const l of list) {
+      if (l.kind === 'начисление') {
+        const item = { type: l.type || 'друго', cents: cents(l.amount), left: cents(l.amount) };
+        charges.set(l.id, item);
+        while (item.left > 0 && credits.length) {
+          const c = credits[0];
+          const used = Math.min(c.left, item.left);
+          c.pay.byType.set(item.type, (c.pay.byType.get(item.type) || 0) + used);
+          c.left -= used; item.left -= used;
+          if (c.left <= 0) credits.shift();
+        }
+        if (item.left > 0) queue.push(item);
+        continue;
+      }
+      if (l.kind !== 'плащане') continue;
+      const pay = { cents: cents(l.amount), byType: new Map(), advance: 0 };
+      payments.set(l.id, pay);
+      let money = pay.cents;
+      while (money > 0 && queue.length) {
+        const head = queue[0];
+        const used = Math.min(money, head.left);
+        pay.byType.set(head.type, (pay.byType.get(head.type) || 0) + used);
+        head.left -= used; money -= used;
+        if (head.left <= 0) queue.shift();
+      }
+      if (money > 0) credits.push({ pay, left: money });
+    }
+    for (const c of credits) c.pay.advance += c.left;
+  }
+  return { charges, payments };
+}
+
 /* НАЧИСЛЕНИЕТО ЗА ИЗГУБЕН ДОКУМЕНТ СЕ ПИШЕ ОТ ТУК, А НЕ ОТ ЗАЕМАНИЯТА (v2.4.56).
    =====================================================================
    handlers/loans.js приключва заемането като „изгубен/невърнат“ и трябва да
@@ -44,8 +154,9 @@ function assertLineDate(date, what) {
 function chargeLost(db, { reader_id, amount, date, note }) {
   const amt = toCents(Math.abs(Number(amount) || 0));
   if (!amt) throw new Error('Размерът на обезщетението трябва да е положителен (поне 0.01 €).');
-  const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(reader_id, date, 'начисление', LOST_CHARGE_TYPE, amt, note || null);
+  // employee — кой е записал реда (v2.4.96, Н5; виж employeeNow() по-горе).
+  const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note, employee) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(reader_id, date, 'начисление', LOST_CHARGE_TYPE, amt, note || null, employeeNow());
   return { id: info.lastInsertRowid, amount: amt };
 }
 
@@ -83,12 +194,12 @@ function chargeOverdueFine(db, { reader_id, amount, date, note }) {
   // Нула не е начисление: заемане, върнато в срок, не бива да оставя ред от 0.00 €
   // в сметката — той изглежда като задължение и мърси картона.
   if (!amt) return null;
-  const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note) VALUES (?, ?, ?, ?, ?, ?)')
+  const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note, employee) VALUES (?, ?, ?, ?, ?, ?, ?)')
     /* Видът е ЗАБАВА, не „обезщетение“ (v2.4.69) — виж LATE_FEE_CHARGE_TYPE в
        db/enum-triggers.js: по вида се решава кое е платено, а „обезщетение“ се
        ползва и за ръчни начисления (повредена корица), които нямат нищо общо със
        забавата и не бива да „изяждат“ плащането ѝ. */
-    .run(reader_id, date, 'начисление', LATE_FEE_CHARGE_TYPE, amt, note || null);
+    .run(reader_id, date, 'начисление', LATE_FEE_CHARGE_TYPE, amt, note || null, employeeNow()); // служителят — Н5, v2.4.96
   return { id: info.lastInsertRowid, amount: amt };
 }
 
@@ -111,47 +222,36 @@ function chargeOverdueFine(db, { reader_id, amount, date, note }) {
 function chargeCoverage(db, lineId) {
   const line = db.prepare('SELECT id, reader_id, amount FROM account_lines WHERE id = ?').get(lineId);
   if (!line) return null;
-  const lines = db.prepare(`
-    SELECT id, kind, amount FROM account_lines WHERE reader_id = ?
-    ORDER BY date, (CASE kind WHEN 'начисление' THEN 0 ELSE 1 END), id
-  `).all(line.reader_id);
-  const queue = [];
-  /* АВАНСЪТ ПОКРИВА СЛЕДВАЩОТО НАЧИСЛЕНИЕ (v2.4.67). Дотук надплатеното „не се
-     приписваше на нищо“. Възпроизведено: читател плаща 5,00 € на 10.03,
-     начислението за изгубен документ се вписва на 11.03 — account:get показва
-     салдо 0,00, а това покритие казваше „неплатени 5,00 €“, и актът по
-     чл. 30, т. 5 обявяваше обезщетението за несъбрано. Сега надплатеното е
-     кредит и покрива следващото начисление. Същото правило в
-     handlers/loans.js (unpaidOverdueFines) и handlers/stats.js. */
-  let credit = 0;
-  for (const l of lines) {
-    if (l.kind === 'начисление') {
-      const item = { id: l.id, left: Number(l.amount) || 0 };
-      const used = Math.min(credit, item.left);
-      item.left -= used; credit -= used;
-      queue.push(item);   // и напълно покритото остава — по него се търси `rest` по-долу
-      continue;
-    }
-    let money = Math.abs(Number(l.amount) || 0);
-    while (money > 0.0001 && queue.length) {
-      const head = queue[0];
-      if (head.left <= 0.0001) { queue.shift(); continue; }
-      const used = Math.min(money, head.left);
-      head.left -= used;
-      money -= used;
-      if (head.left <= 0.0001) queue.shift();
-    }
-    if (money > 0.0001) credit += money;
-  }
+  /* ОТ v2.4.96 (Н5) — ПРЕЗ allocateAccountLines() по-горе: същото правило,
+     вече на едно място с касовия отчет. Бележката за аванса по-долу описва
+     какво прави то; самият цикъл е там. Сумите се смятат в цели стотинки. */
+  const all = db.prepare('SELECT id, reader_id, date, kind, type, amount FROM account_lines WHERE reader_id = ?').all(line.reader_id);
   const charged = toCents(Math.abs(Number(line.amount) || 0));
-  const rest = queue.find(q => q.id === line.id);
-  const outstanding = toCents(rest ? rest.left : 0);
+  const item = allocateAccountLines(all).charges.get(line.id);
+  // Ред „плащане“ не е задължение — непокрито по него няма (както досега).
+  const outstanding = toCents(item ? item.left / 100 : 0);
   return { charged, covered: toCents(charged - outstanding), outstanding };
 }
+/* АВАНСЪТ ПОКРИВА СЛЕДВАЩОТО НАЧИСЛЕНИЕ (v2.4.67) — бележката остава при
+   chargeCoverage, защото тук беше намерен дефектът. Дотук надплатеното „не се
+   приписваше на нищо“. Възпроизведено: читател плаща 5,00 € на 10.03,
+   начислението за изгубен документ се вписва на 11.03 — account:get показва
+   салдо 0,00, а покритието казваше „неплатени 5,00 €“, и актът по чл. 30, т. 5
+   обявяваше обезщетението за несъбрано. Надплатеното е кредит и покрива
+   следващото начисление — от v2.4.96 в allocateAccountLines() (същото правило
+   и в handlers/loans.js — unpaidOverdueFines, и в handlers/stats.js). */
+
+/* Белегът в следата на анулирано плащане за служителя, приел парите (v2.4.96,
+   Н5) — един низ за записа (тук) и за четенето (касовият отчет в handlers/stats.js). */
+const ANNUL_ACCEPTED_BY = '; прието от: ';
 
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerAccountHandlers(ipcMain, deps) {
   const { getDb, run, logAudit, today } = deps;
+  /* Служителят за всеки нов ред — виж employeeNow() горе (v2.4.96, Н5). Защитено:
+     извикване без getCurrentUser (стар тест, друг вход) оставя редовете без
+     служител, а не гърми. */
+  if (typeof deps.getCurrentUser === 'function') currentEmployeeGetter = deps.getCurrentUser;
 
   ipcMain.handle('account:get', /** @param {unknown} e @param {IpcArg<'account:get'>} readerId @returns {IpcReply<'account:get'>} */ (e, readerId) =>
     run(() => {
@@ -198,8 +298,8 @@ module.exports = function registerAccountHandlers(ipcMain, deps) {
           : 'Обезщетението за изгубен документ се начислява от бутона „Изгубена“ до заемането — така редът '
             + 'се свързва с документа и с акта по чл. 30, т. 5. Нищо не е начислено.');
       }
-      const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(reader_id, date || today(), 'начисление', type || 'друго', amt, note || null);
+      const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note, employee) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(reader_id, date || today(), 'начисление', type || 'друго', amt, note || null, employeeNow());
       const r = db.prepare('SELECT name FROM readers WHERE id = ?').get(reader_id);
       logAudit('Начисление', (r ? r.name : reader_id) + ' — ' + (type || 'друго') + ' ' + amt.toFixed(2) + ' €');
       return info.lastInsertRowid;
@@ -217,8 +317,10 @@ module.exports = function registerAccountHandlers(ipcMain, deps) {
          „Платена сума: 0.00 лв.“ за подпис от читателя. */
       const amt = toCents(raw);
       if (!amt) throw new Error('Сумата трябва да е положителна (поне 0.01 €).');
-      const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(reader_id, date || today(), 'плащане', 'плащане', -amt, note || null);
+      /* Служителят, приел парите (v2.4.96, Н5) — по него касовият отчет
+         разделя приетото и касиерът се подписва за своето. */
+      const info = db.prepare('INSERT INTO account_lines (reader_id, date, kind, type, amount, note, employee) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(reader_id, date || today(), 'плащане', 'плащане', -amt, note || null, employeeNow());
       const r = db.prepare('SELECT name FROM readers WHERE id = ?').get(reader_id);
       logAudit('Плащане', (r ? r.name : reader_id) + ' — ' + amt.toFixed(2) + ' €');
       return info.lastInsertRowid;
@@ -239,7 +341,7 @@ module.exports = function registerAccountHandlers(ipcMain, deps) {
       const db = getDb();
       const id = arg && typeof arg === 'object' ? arg.id : arg;
       const reason = arg && typeof arg === 'object' ? String(arg.reason || '').trim() : '';
-      const l = db.prepare('SELECT id, reader_id, date, kind, type, amount, note FROM account_lines WHERE id = ?').get(id);
+      const l = db.prepare('SELECT id, reader_id, date, kind, type, amount, note, employee FROM account_lines WHERE id = ?').get(id);
       if (!l) throw new Error('Записът вече не съществува — вероятно е изтрит от друго работно място.');
       /* ПЛАЩАНЕ С ИЗДАДЕНА КВИТАНЦИЯ СЕ АНУЛИРА С ПРИЧИНА (v2.4.71, находка Ч12).
          (а) КАКВО СТАВАШЕ ДОТУК. „✕“ на ред „плащане“ питаше само „Изтриване на
@@ -335,6 +437,13 @@ module.exports = function registerAccountHandlers(ipcMain, deps) {
         + (l.note ? ' (' + l.note + ')' : '')
         + (isPayment ? '; анулирана квитанция № ' + l.id : '')
         + (reason ? '; причина: ' + reason : '')
+        /* КОЙ Е ПРИЕЛ АНУЛИРАНОТО ПЛАЩАНЕ (v2.4.96, Н5). Редът изчезва от
+           сметката, а касовият отчет показва анулираните плащания отделно — по
+           следата. Кой ги е АНУЛИРАЛ, следата знае (audit_log.user); кой ги е
+           ПРИЕЛ — само редът, който се трие. Затова името влиза в текста, в
+           края (след причината — касовият отчет чете причината до този белег;
+           виж parseAnnulledPayment в handlers/stats.js). */
+        + (isPayment && l.employee ? ANNUL_ACCEPTED_BY + l.employee : '')
         + (loanFix ? '; забавата по заемането на инв. № ' + (loanFix.inv_number ?? '—') + ' е намалена от '
           + loanFix.before.toFixed(2) + ' € на ' + loanFix.after.toFixed(2) + ' €' : '')
         + (loanMiss ? '; ВНИМАНИЕ: заемането, по което е начислена тази забава, не е намерено — сумата по него не е пипната' : ''));
@@ -361,3 +470,6 @@ module.exports.LATE_FEE_CHARGE_TYPE = LATE_FEE_CHARGE_TYPE;
 module.exports.chargeLost = chargeLost;
 module.exports.chargeOverdueFine = chargeOverdueFine;
 module.exports.chargeCoverage = chargeCoverage;
+// v2.4.96 (Н5): едното правило за разнасяне на плащанията и белегът в следата.
+module.exports.allocateAccountLines = allocateAccountLines;
+module.exports.ANNUL_ACCEPTED_BY = ANNUL_ACCEPTED_BY;

@@ -17,6 +17,7 @@ const FUND = require('../db/fund-sql');
 // (напр. по-стари тестове, извикващи регистратора без нея).
 const { ANON_READER_NAME } = require('../security-utils');
 const { readersRegisteredIn } = require('./stats'); // Д3 (v2.4.71) — едно броене за таблото и „Статистика“
+const { countAge14 } = require('./readers');          // Н2 (v2.4.96) — същото броене като филтъра в „Читатели“
 
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerDashboardHandlers(ipcMain, deps) {
@@ -210,6 +211,14 @@ module.exports = function registerDashboardHandlers(ipcMain, deps) {
           .get(`${new Date().getFullYear() - anonYears}-01-01`).n;
       }
       const suspendedNow = db.prepare(`SELECT COUNT(*) AS n FROM readers WHERE suspended_until > date('now', 'localtime')`).get().n;
+      /* ДЕЦА, НАВЪРШИЛИ 14 Г., И ДЕЦА БЕЗ ДАТА НА РАЖДАНЕ (v2.4.96, Н2; идеята —
+         Koha 26.05, bug 41814). Категорията „дете до 14 г.“ дотук оставаше
+         завинаги: петнайсетгодишният се водеше дете, съгласието му — на
+         родителя, писмото по чл. 43 — до родителя. Числото стои в „За днес“
+         (и в класическото, и в новото табло) и води в „Читатели“ с включен
+         филтър. Броенето е ЕДНО — countAge14 в handlers/readers.js, — за да
+         казват таблото и филтърът едно и също; дълга бележка там. */
+      const { turned14, childNoBirth } = countAge14(db, today());
       /* Читатели, дължащи напомняне ДНЕС — не просто "има просрочие" (това е
          overdueCount по-горе, брой ЗАЕМАНИЯ), а различни ЧИТАТЕЛИ, за които
          няма логнато напомняне (notice_log) от началото на ТЕКУЩОТО им
@@ -252,7 +261,8 @@ module.exports = function registerDashboardHandlers(ipcMain, deps) {
         year: y, acquiredYear, deaccessionedYear, loansYear, readersYear,
         inventoryTarget: target, inventoryScannedYear: scannedYear, inventoryPct: pct,
         upcoming, upcomingCount, upcomingByDay, holdsReady, holdsWaiting,
-        today: { reregDue, longOverdue, anonCandidates, suspendedNow, isTodayOpen, dueReminders, overduePeriodicals, dnevnikFilled }
+        today: { reregDue, longOverdue, anonCandidates, suspendedNow, isTodayOpen, dueReminders, overduePeriodicals, dnevnikFilled,
+          turned14, childNoBirth }
       };
     })
   );

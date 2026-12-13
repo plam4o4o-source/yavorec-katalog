@@ -29,6 +29,9 @@ module.exports = function registerInventorySessionsHandlers(ipcMain, deps) {
      (mzsAwayCount — едно място за гишето, резервациите и оттук и
      инвентаризацията). Взима се оттам, а не се преписва (v2.4.71, находка М1). */
   const { mzsAwayCount } = require('./mzs');
+  /* Сигнатурата на липсващите в протокола (v2.4.96, Н12) — по ЕДНОТО правило
+     на програмата, взето оттам, а не преписано (виж inventorySessions:get). */
+  const { effectiveCallNumber } = require('./books');
 
   /* КОЛОНИТЕ НА КРЪГ 45 СЕ ПОЛЗВАТ ЗАЩИТЕНО (v2.4.71, находки И1 и М1).
      Приключването снима още две числа — документите при партньора по МЗС
@@ -298,14 +301,41 @@ module.exports = function registerInventorySessionsHandlers(ipcMain, deps) {
          Частично зает стар запис влиза в липсите само с ненамерените си бройки;
          „Проект за акт от липсите“ трябва да знае това, за да не отчисли и
          бройката, която читателят още държи (виж draftFromMissing). */
+      /* СИГНАТУРА И ОТДЕЛ НА ВСЕКИ ЛИПСВАЩ (v2.4.96, Н12 — Koha 26.05, bugs
+         38946 и 41126).
+         (а) Протоколът и прозорецът след приключването изброяваха липсите само
+             с инв. №, автор, заглавие и стойност. За да потърси книгата
+             (често просто е върната на грешен рафт), библиотекарката трябваше
+             да отваря всеки ред поотделно и да преписва сигнатурата.
+         (б) Липса по чл. 40 води до акт за отчисляване по чл. 30, т. 6 — тоест
+             всяка книга, която не е потърсена на мястото ѝ, се отписва от фонда,
+             без да е изгубена. Адресът на рафта е най-полезното нещо на този лист.
+         (в) Сигнатурата е по ОБЩОТО правило effectiveCallNumber (handlers/books.js
+             — попълнената сигнатура, иначе УДК + авторски знак), а не своя
+             формула. Сигнатурата и отделът се четат от ЖИВИЯ запис, не от
+             снимката: те не са числа на протокола, а адрес, на който да се
+             търси днес (книга, преместена в друг отдел след проверката, се търси
+             там). Снимката (брой, цена, заглавие) остава непокътната — числата в
+             подписания протокол не се променят. Изтрит запис (book_id NULL) дава
+             празна сигнатура и отдел. Подредбата по рафта е на екрана
+             (invShelfSorted в src/views/inventory-sessions.js); тук редът остава
+             по инвентарен номер, защото на него стъпва проектът за акт. */
       s.missing = db.prepare(`
         SELECT m.*, COALESCE(m.quantity, ${QTY_MISSING}) AS quantity,
                (SELECT COUNT(*) FROM loans l WHERE l.book_id = m.book_id AND l.date_in IS NULL) AS on_loan_now,
-               inv.quantity AS live_qty
+               inv.quantity AS live_qty,
+               bk.call_number AS bk_call_number, bk.udk AS bk_udk, bk.author_mark AS bk_author_mark,
+               bk.department AS department
         FROM inventory_session_missing m
         LEFT JOIN inventory inv ON inv.book_id = m.book_id
+        LEFT JOIN books bk ON bk.id = m.book_id
         WHERE m.session_id = ? ORDER BY m.inv_number, m.id
-      `).all(id);
+      `).all(id).map(m => {
+        const { bk_call_number, bk_udk, bk_author_mark, ...rest } = m;
+        return Object.assign(rest, {
+          call_no: effectiveCallNumber({ call_number: bk_call_number, udk: bk_udk, author_mark: bk_author_mark })
+        });
+      });
       /* Двете числа за липсите: документи (мярката по чл. 40 – 41) и редове
          (колко инвентарни номера са изброени в таблицата на протокола). */
       s.missingDocs = s.missing.reduce((n, m) => {

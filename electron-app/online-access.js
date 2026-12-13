@@ -357,8 +357,56 @@ async function sendSnapshot(bridgeUrl, library, uploadKey, body, opts) {
   }
 }
 
+/* ---------------- Лично съобщение до читател — проверките и записът ----------------
+   (а) КАКВО СТАВАШЕ ДОТУК. Проверките (съгласие + ПИН, таваните 120/2000 знака,
+       празен текст) и самият INSERT в reader_messages живееха вътре в канала
+       online:sendMessage (handlers/online-access.js) и нямаше как да се ползват
+       от друго място, без да се препишат.
+   (б) ЗАЩО Е ЛОШО. От v2.4.96 (Н7) напомнянето за просрочени документи може да
+       тръгне и като лично съобщение в приложението (handlers/notices.js →
+       notices:sendApp). Втори препис на проверките е точно класът грешка, който
+       тази програма вече е плащала много пъти (две места, две различни правила):
+       читател без ПИН би „получил“ напомняне, което никога няма да види, а
+       библиотеката би го водила като уведомен по чл. 43.
+   (в) ЗАЩО ТОЧНО ТАКА. Правилото е тук, в чистата част, едно за двата пътя:
+       картонът на читателя („Съобщения до читателя“) и регистърът на
+       напомнянията го викат с еднакъв вход и получават еднакви откази.
+       Вратата на активацията (кодът за активиране) остава при извикващия — тя
+       зависи от ключа, с който е регистриран модулът (тестовете подават свой), —
+       а одитната следа и насрочването на изпращането — също, защото текстът на
+       реда в следата е различен за двата пътя. Функцията НЕ създава таблицата:
+       извикващият я осигурява (ensureMessagesTable / CREATE IF NOT EXISTS). */
+const MESSAGE_TITLE_MAX = 120;
+const MESSAGE_TEXT_MAX = 2000;
+/** @param {any} db @param {{ readerId: unknown, title?: unknown, text?: unknown }} arg
+ *  @returns {{ id: number, reader: { id: number, name: string, card_no: string | null }, title: string, text: string }} */
+function insertReaderMessage(db, arg) {
+  const r = db.prepare('SELECT id, name, card_no, online_consent, online_pin_hash FROM readers WHERE id = ?')
+    .get(arg && arg.readerId);
+  if (!r) throw new Error('Читателят не е намерен.');
+  if (!r.online_consent || !r.online_pin_hash || !String(r.online_pin_hash).trim()) {
+    throw new Error('Читателят няма онлайн достъп (съгласие и ПИН) и няма да види съобщението. '
+      + 'Първо отбележете съгласието му за онлайн достъп и издайте ПИН.');
+  }
+  const clean = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim();
+  const title = clean(arg.title);
+  const text = clean(arg.text);
+  if (!text) throw new Error('Напишете текста на съобщението.');
+  if (title.length > MESSAGE_TITLE_MAX) {
+    throw new Error('Заглавието е твърде дълго: ' + title.length + ' знака (най-много ' + MESSAGE_TITLE_MAX + ').');
+  }
+  if (text.length > MESSAGE_TEXT_MAX) {
+    throw new Error('Текстът е твърде дълъг: ' + text.length + ' знака (най-много ' + MESSAGE_TEXT_MAX + ').');
+  }
+  const at = new Date().toISOString();
+  const id = Number(db.prepare('INSERT INTO reader_messages (reader_id, title, body, created_at) VALUES (?, ?, ?, ?)')
+    .run(r.id, title || null, text, at).lastInsertRowid);
+  return { id, reader: { id: r.id, name: r.name, card_no: r.card_no == null ? null : String(r.card_no) }, title, text };
+}
+
 module.exports = {
   ACTIVATION_PUBLIC_KEY_B64, PIN_LENGTH, SEND_TIMEOUT_MS, HISTORY_LIMIT, MESSAGES_LIMIT, MESSAGES_MAX_AGE_DAYS,
   generatePin, hashPin, verifyPin, verifyActivation, buildSnapshot, sendSnapshot, addOneYear,
-  canonicalJson, snapshotHash, unchangedBody, HASH_EXCLUDED_KEYS
+  canonicalJson, snapshotHash, unchangedBody, HASH_EXCLUDED_KEYS,
+  MESSAGE_TITLE_MAX, MESSAGE_TEXT_MAX, insertReaderMessage
 };

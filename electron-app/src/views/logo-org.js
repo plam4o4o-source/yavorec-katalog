@@ -238,6 +238,30 @@ async function printReaderCard(id) {
   const r = await call(window.api.readers.get(id));
   if (!r) return;
   const loans = await call(window.api.loans.byReader(id)) || [];
+  /* КАРТОН НА ДЕТЕ — ПО КАТЕГОРИЯТА, НЕ ПО ГАРАНТА (v2.4.96, след Н2).
+     Дотук „За читател под 14 години картонът се подписва от родителя“ и
+     „Подпис на родителя/настойника“ излизаха, щом в картона има вписан гарант.
+     От v2.4.96 дете, навършило 14 г., се прехвърля в друга категория, а
+     родителят може да остане вписан като информация — и картонът продължаваше
+     да иска подписа на родителя за човек, който вече се подписва сам (чл. 47,
+     ал. 2 и ЗЗЛД: съгласието под 14 г. дава родителят, след това — самият
+     читател). Сега родителят подписва, ако има вписан гарант И (читателят е в
+     категорията „дете до 14 г.“ — докато не бъде прехвърлен, писмата също
+     отиват до родителя, — ИЛИ по датата на раждане още няма 14 г., ИЛИ датата
+     не е известна). Самият читател подписва, щом е прехвърлен в друга
+     категория и датата на раждане показва, че е навършил 14 г. Роден на 29.02
+     навършва на 28.02 в невисокосна година — същото правило като в
+     handlers/readers.js (turned14Cutoff). */
+  const turned14 = (() => {
+    const bd = String(r.birth_date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(bd)) return false;
+    const y = Number(bd.slice(0, 4)) + 14;
+    const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    const md = bd.slice(5) === '02-29' && !leap ? '02-28' : bd.slice(5);
+    return y + '-' + md <= today();
+  })();
+  const isChildCard = !!r.guarantor_name
+    && (String(r.category || '').trim() === 'дете до 14 г.' || !turned14);
   /* ПО ПОЛЕ, не по ред (виж maskOne в handlers/pdp.js). Читател със записан на
      ОТКРИТ ТЕКСТ ЕГН и криптиран № на лична карта не бива да губи ЕГН-то от
      картона си, а ред с нечетим ЕГН и редовен № на карта трябва да скрие точно
@@ -349,18 +373,65 @@ async function printReaderCard(id) {
             + 'подписът и датата по-долу са документът за него.'
           : 'В библиотечната документация няма отбелязано съгласие за обработване на лични данни — '
             + 'подписът и датата по-долу са документът за него.')}
-      ${r.guarantor_name ? `<br>За читател под 14 години картонът се подписва от родителя/настойника
+      ${isChildCard ? `<br>За читател под 14 години картонът се подписва от родителя/настойника
         (${esc(r.guarantor_name)}).` : ''}
     </div>
     ${/* За дете подписва родителят (v2.4.87): текстът над реда го казваше, а
          редът пак гласеше „Подпис на читателя“ — и детето се подписваше. */''}
-    ${ssig(['Дата: …………………', (r.guarantor_name ? 'Подпис на родителя/настойника' : 'Подпис на читателя') + ': …………………',
+    ${ssig(['Дата: …………………', (isChildCard ? 'Подпис на родителя/настойника' : 'Подпис на читателя') + ': …………………',
       'Библиотекар: ' + esc((SETTINGS_CACHE || {}).librarian || '…………………')])}</div></div>`);
 }
 window.printReaderCard = printReaderCard;
-async function printOverdueNotices() {
-  const rows = await call(window.api.loans.overdueByReader());
-  if (!rows || !rows.length) return toast('Няма просрочени заемания.', 'err');
+/* ТЕКСТЪТ НА ОТПЕЧАТАНОТО ПИСМО ЗА РЕГИСТЪРА (v2.4.96, Н7).
+   (а) Дотук печатът вписваше в notice_log само „печат, степен N, M документа“ —
+       какво точно пише на листа, не се пазеше никъде.
+   (б) Отпечатаното писмо по чл. 43 е документът, на който библиотеката после
+       се позовава (сума, срок, степен). След седмица същото писмо не може да се
+       сглоби наново — заеманията и сумата вече са други.
+   (в) Текстът се ИЗВЛИЧА от същия HTML, който отива на листа, а не се сглобява
+       втори път с отделен шаблон: два шаблона за едно писмо рано или късно се
+       разминават (точно това е историята на трите различни суми — виж
+       handlers/notices.js). <template> е инертен: картинките (логото) не се
+       зареждат и нищо не се изпълнява. Блоковете стават редове, <br> — нов ред,
+       клетките на таблицата — „ | “. */
+function noticeLetterText(html) {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  let out = '';
+  const BLOCK = /^(DIV|H1|H2|H3|H4|P|TABLE|THEAD|TBODY|TR)$/;
+  const walk = (n) => {
+    if (n.nodeType === 3) { out += String(n.nodeValue || '').replace(/\s+/g, ' '); return; }
+    if (n.nodeType !== 1 && n.nodeType !== 11) return;
+    const tag = n.nodeType === 1 ? String(n.tagName).toUpperCase() : '';
+    if (tag === 'IMG' || tag === 'STYLE' || tag === 'SCRIPT' || tag === 'SVG') return;
+    if (tag === 'BR') { out += '\n'; return; }
+    const block = BLOCK.test(tag);
+    if (block) out += '\n';
+    let cell = 0;
+    for (const c of Array.from(n.childNodes)) {
+      const ct = c.nodeType === 1 ? String(/** @type {Element} */ (c).tagName).toUpperCase() : '';
+      if (ct === 'TD' || ct === 'TH') { if (cell++) out += ' | '; }
+      walk(c);
+    }
+    if (block) out += '\n';
+  };
+  walk(t.content);
+  return out.split('\n').map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n').trim();
+}
+/* opts.readerId (v2.4.96, Н7) — писмо само до един читател, с ДНЕШНИТЕ данни.
+   Вика се от регистъра на напомнянията за заварен ред без пазен текст
+   („Сглоби ново писмо“): това е НОВО напомняне и се вписва като такова, по
+   същия път като печата на всички. Без opts — всички просрочили, както досега. */
+async function printOverdueNotices(opts) {
+  const only = opts && typeof opts === 'object' && opts.readerId != null ? Number(opts.readerId) : null;
+  const all = await call(window.api.loans.overdueByReader());
+  if (!all) return undefined;   // call() вече е показал грешката
+  const rows = only == null ? all : all.filter(r => Number(r.reader_id) === only);
+  if (!rows.length) {
+    return toast(only == null ? 'Няма просрочени заемания.'
+      : 'Читателят днес няма просрочени документи — ново напомнително писмо няма какво да съдържа.', 'err');
+  }
   const s = SETTINGS_CACHE || {};
   /* Отпечатаното писмо е реално напомняне — регистрира се за всеки читател, със
      степента, която МУ СЕ ПОЛАГА В МОМЕНТА НА ПЕЧАТА.
@@ -395,12 +466,16 @@ async function printOverdueNotices() {
      тръгва пак от ниво 1. try/catch в извикващия също не помагаше: forEach връща
      undefined синхронно и отказаният promise няма как да стигне дотам.
      Съобщението е едно, обобщено — не по едно на читател. */
+  /* v2.4.96 (Н7): всяко вписване носи и ТЕКСТА на писмото, както е на листа
+     (noticeLetterText по-горе) — регистърът на напомнянията го показва и го
+     печата отново. Служителят се добавя от обработчика. */
   const logNotices = async () => {
     let failed = 0;
     for (const r of rows) {
       try {
         const res = await window.api.notices.log({
-          reader_id: r.reader_id, level: levels[r.reader_id] || 1, channel: 'печат', loans_count: r.n
+          reader_id: r.reader_id, level: levels[r.reader_id] || 1, channel: 'печат', loans_count: r.n,
+          body: letterText.get(r.reader_id) || null
         });
         if (!res || !res.ok) failed++;
       } catch (e) { failed++; }
@@ -444,7 +519,9 @@ async function printOverdueNotices() {
      родителя/настойника, „чрез“ когото се води детето — данните идват готови от
      loans:overdueByReader (виж дългата бележка там). Името на детето остава в
      обръщението, иначе родителят няма да разбере за кого е писмото. */
-  doPrint(rows.map(r => `<div class="pdoc">${shead()}
+  /** @type {Map<any, string>} текстът на всяко писмо — за регистъра (Н7) */
+  const letterText = new Map();
+  const letters = rows.map(r => `<div class="pdoc">${shead()}
     <h2>НАПОМНИТЕЛНО ПИСМО</h2>
     <div class="pmeta">Дата: <b>${bg(today())}</b> г.<br>
     До: <b>${esc(r.notice_to || r.name)}</b>${r.notice_via_guarantor
@@ -471,6 +548,8 @@ async function printOverdueNotices() {
         <b>${mny(r.finePaid)}</b>.<br>` : ''}Общо дължимо обезщетение: <b>${mny(r.fine)}</b>${perDay
       ? ` (${esc(perDay)} €/ден забава съгласно Правилата за обслужване на читателите на библиотеката,
         приети на основание чл. 43, ал. 2 от Наредба № 3 от 18.11.2014 г.)` : ''}.</div>
-    ${ssig(['Библиотекар: ' + esc(s.librarian || '…………………')])}</div>`).join(''), null, logNotices);
+    ${ssig(['Библиотекар: ' + esc(s.librarian || '…………………')])}</div>`);
+  rows.forEach((r, i) => letterText.set(r.reader_id, noticeLetterText(letters[i])));
+  doPrint(letters.join(''), null, logNotices);
 }
 window.printOverdueNotices = printOverdueNotices;

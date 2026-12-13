@@ -666,7 +666,9 @@ function askText(title, opts) {
   return new Promise(resolve => {
     show(title,
       `<form id="askTextF" onsubmit="return false">
-         ${fld(opts.label || 'Стойност', 'v', { val: opts.value || '', hint: opts.hint })}
+         ${/* opts.type: 'password' (v2.4.96, Н18) — прозорец, който пита за
+               парола, получава същото поле с „Покажи паролата“ като формите. */''}
+         ${fld(opts.label || 'Стойност', 'v', { val: opts.value || '', hint: opts.hint, type: opts.type === 'password' ? 'password' : 'text' })}
        </form>${opts.note ? `<div class="hint">${esc(opts.note)}</div>` : ''}`,
       `<button class="btn" data-ask="cancel">Отказ</button>
        <button class="btn pri" data-ask="ok">${esc(opts.okLabel || 'Готово')}</button>`);
@@ -1208,16 +1210,94 @@ function fld(label, name, opts) {
   // opts.req (v1.70.0): освен HTML атрибута required, добавя и видима звездичка
   // в етикета — преди това нямаше никакво визуално обозначение (виж
   // firstMissingRequired() по-долу за защо самият required не стига).
-  return `<div class="field"><label for="${fid}">${esc(label)}${opts.req ? ' <b class="req" aria-hidden="true">*</b>' : ''}${opts.hint ? ' <span class="fh">' + opts.hint + '</span>' : ''}</label>
-    <input id="${fid}" name="${name}" type="${type}" ${opts.step ? 'step="' + opts.step + '"' : ''} ${opts.req ? 'required' : ''}
+  const input = `<input id="${fid}" name="${name}" type="${type}" ${opts.step ? 'step="' + opts.step + '"' : ''} ${opts.req ? 'required' : ''}
       ${opts.min != null ? 'min="' + esc(String(opts.min)) + '"' : ''} ${opts.onchange ? `onchange="${opts.onchange}"` : ''} ${opts.onkey ? `onkeydown="${opts.onkey}"` : ''}
       ${opts.list ? `list="dl_${opts.list}"` : ''} ${opts.disabled ? 'disabled' : ''}
       ${/* readonly, а НЕ disabled (v2.4.56): disabled полето не влиза във formData(),
            тоест стойността просто изчезва от записа. readonly го показва, не го
            дава за редакция и пак го изпраща — точно каквото трябва на номера на
            вече вписана партида. */''}
-      ${opts.ro ? 'readonly' : ''} value="${esc(val)}"></div>`;
+      ${opts.ro ? 'readonly' : ''} value="${esc(val)}">`;
+  return `<div class="field"><label for="${fid}">${esc(label)}${opts.req ? ' <b class="req" aria-hidden="true">*</b>' : ''}${opts.hint ? ' <span class="fh">' + opts.hint + '</span>' : ''}</label>
+    ${type === 'password' ? pwWrapHtml(fid, input) : input}</div>`;
 }
+
+/* „ПОКАЖИ ПАРОЛАТА“ — ОКО ДО ВСЯКО ПОЛЕ ЗА ПАРОЛА (v2.4.96, Н18 — Koha 26.05,
+   bug 24949).
+   (а) КАКВО СТАВАШЕ ДОТУК. Шестте полета за парола в „Настройки“ (защитата на
+       ЕГН/№ ЛК — задаване и смяна, ключът за моста към приложението) и
+       прозорците, които питат за парола (отключване на защитата, ръчно
+       криптирано копие, възстановяване от криптирано копие), показваха само
+       точки. Паролата е поне 10 знака и се пише два пъти; една грешна буква
+       и човекът не знае коя.
+   (б) ЗАЩО Е ЛОШО. Тук грешката не е безобидна: паролата за защита на
+       личните данни (ЗЗЛД, ОРЗД чл. 32 — криптирането е мярката за сигурност)
+       и паролата на криптираното копие НЕ МОГАТ да се възстановят. Зададена с
+       печатна грешка, която човекът не е видял, тя прави ЕГН/№ ЛК на читателите
+       и копието невъзстановими. Обратното решение — полето да е винаги видимо
+       — е по-лошо: паролата се вижда от всеки зад гърба на библиотекарката.
+   (в) ЗАЩО ТОЧНО ТАКА. Видимостта се включва САМО по изричен избор, за едно
+       поле, и пада обратно на скрито при затваряне на прозореца (виж
+       pwHideAll по-долу) — следващото отваряне е винаги с точки. Самото
+       копче:
+         • type="button" — не изпраща формата (бутон без тип във <form> е
+           „submit“ и Enter в полето би го натиснал);
+         • mousedown → preventDefault: щракването с мишката не взима фокуса от
+           полето, курсорът остава там, където е бил (и позицията му се пази при
+           смяната на типа — някои браузъри я нулират);
+         • истински <button> — достига се с Tab, натиска се с Enter/интервал;
+         • има име за екранния четец, което казва какво ЩЕ направи: „Покажи
+           паролата“ / „Скрий паролата“ (без отделно aria-pressed — двете
+           заедно се противоречат при четене);
+         • цвят от променливите на стила (--ink2 върху полето) — видимо и в
+           четирите стила; контрастът се мери в Chromium (test/fond-v2496). */
+const PW_EYE = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>';
+const PW_EYE_OFF = '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 4l16 16"/>';
+/** @param {string} fid @param {string} inputHtml */
+function pwWrapHtml(fid, inputHtml) {
+  return `<div class="pwWrap">${inputHtml}<button type="button" class="pwEye" aria-controls="${fid}"
+    aria-label="Покажи паролата" title="Покажи паролата" onmousedown="event.preventDefault()"
+    onclick="pwToggle(this)">${svgIcon(PW_EYE)}</button></div>`;
+}
+/** @param {HTMLElement} btn @param {boolean} [forceHide] */
+function pwToggle(btn, forceHide) {
+  const inp = /** @type {HTMLInputElement | null} */ (document.getElementById(btn.getAttribute('aria-controls') || ''));
+  if (!inp) return;
+  const show = forceHide ? false : inp.type === 'password';
+  const focused = document.activeElement === inp;
+  let s = null, e = null;
+  try { s = inp.selectionStart; e = inp.selectionEnd; } catch (err) { s = null; e = null; /* тип без избор на текст */ }
+  inp.type = show ? 'text' : 'password';
+  const label = show ? 'Скрий паролата' : 'Покажи паролата';
+  btn.setAttribute('aria-label', label);
+  btn.title = label;
+  btn.innerHTML = svgIcon(show ? PW_EYE_OFF : PW_EYE);
+  btn.classList.toggle('on', show);
+  if (s != null && e != null) {
+    try { inp.setSelectionRange(s, e); } catch (err) { /* полето вече не е за текст — нищо за пазене */ }
+  }
+  if (focused && document.activeElement !== inp) inp.focus();
+}
+window.pwToggle = pwToggle;
+/** Връща всички видими пароли под root обратно на точки. @param {ParentNode} root */
+function pwHideAll(root) {
+  (root || document).querySelectorAll('.pwEye.on').forEach(b => pwToggle(/** @type {HTMLElement} */ (b), true));
+}
+window.pwHideAll = pwHideAll;
+/* Затварянето на прозорец не минава през едно място (× , Esc, „Отказ“, успешен
+   запис, askText…), а съдържанието му се трие чак след 140 ms избледняване —
+   през които паролата би стояла видима. Затова се следи самият слой: щом
+   #veil/#veil2 получи .closing или загуби .on, паролите в него стават точки. */
+(function pwWatchVeils() {
+  if (typeof MutationObserver !== 'function') return;
+  for (const id of ['veil', 'veil2']) {
+    const v = document.getElementById(id);
+    if (!v) continue;
+    new MutationObserver(() => {
+      if (!v.classList.contains('on') || v.classList.contains('closing')) pwHideAll(v);
+    }).observe(v, { attributes: true, attributeFilter: ['class'] });
+  }
+})();
 
 /* ---------------- Проверка на задължителните полета преди запис ----------------
    v1.70.0: атрибутът required не се проверява от браузъра, защото формите тук

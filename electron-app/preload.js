@@ -181,7 +181,9 @@ contextBridge.exposeInMainWorld('api', {
      годишният отчет, таблото и инвентарната книга, и обяснява разликите. */
   fund: {
     check: invoke('fund:check'),
-    checkLogged: invoke('fund:checkLogged')
+    checkLogged: invoke('fund:checkLogged'),
+    // Бележките за качеството на един запис — лентата в картона (v2.4.96, Н9).
+    recordNotes: invoke('fund:recordNotes')
   },
   print: {
     savePdf: invoke('print:savePdf')
@@ -196,7 +198,10 @@ contextBridge.exposeInMainWorld('api', {
     clearSuspension: invoke('readers:clearSuspension'),
     exportCsv: invoke('readers:exportCsv'),
     // Чужди книги по МЗС у читателя — за гишето (v2.4.71, находка М8).
-    mzsHeld: invoke('readers:mzsHeld')
+    mzsHeld: invoke('readers:mzsHeld'),
+    // Дете, навършило 14 г. — какво ще се промени и самата смяна (v2.4.96, Н2).
+    ageCheck: invoke('readers:ageCheck'),
+    changeCategory: invoke('readers:changeCategory')
   },
   /* Пълен износ на данните (CSV в ZIP) — handlers/export-all.js. Стои като
      отделна група, а не под `settings`, защото не е настройка, а действие върху
@@ -285,7 +290,11 @@ contextBridge.exposeInMainWorld('api', {
     localuse: invoke('events:localuse')
   },
   notices: {
-    log: invoke('notices:log')
+    log: invoke('notices:log'),
+    list: invoke('notices:list'),
+    get: invoke('notices:get'),
+    reprinted: invoke('notices:reprinted'),
+    sendApp: invoke('notices:sendApp')
   },
   loans: {
     list: invoke('loans:list'),

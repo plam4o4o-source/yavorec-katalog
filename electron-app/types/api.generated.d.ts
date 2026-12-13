@@ -225,6 +225,8 @@ interface InvLibApi {
     check: IpcMethod<'fund:check'>;
     /** канал „fund:checkLogged“ */
     checkLogged: IpcMethod<'fund:checkLogged'>;
+    /** канал „fund:recordNotes“ */
+    recordNotes: IpcMethod<'fund:recordNotes'>;
   };
   print: {
     /** канал „print:savePdf“ */
@@ -249,6 +251,10 @@ interface InvLibApi {
     exportCsv: IpcMethod<'readers:exportCsv'>;
     /** канал „readers:mzsHeld“ */
     mzsHeld: IpcMethod<'readers:mzsHeld'>;
+    /** канал „readers:ageCheck“ */
+    ageCheck: IpcMethod<'readers:ageCheck'>;
+    /** канал „readers:changeCategory“ */
+    changeCategory: IpcMethod<'readers:changeCategory'>;
   };
   exportAll: {
     /** канал „exportAll:run“ */
@@ -367,6 +373,14 @@ interface InvLibApi {
   notices: {
     /** канал „notices:log“ */
     log: IpcMethod<'notices:log'>;
+    /** канал „notices:list“ */
+    list: IpcMethod<'notices:list'>;
+    /** канал „notices:get“ */
+    get: IpcMethod<'notices:get'>;
+    /** канал „notices:reprinted“ */
+    reprinted: IpcMethod<'notices:reprinted'>;
+    /** канал „notices:sendApp“ */
+    sendApp: IpcMethod<'notices:sendApp'>;
   };
   loans: {
     /** канал „loans:list“ */

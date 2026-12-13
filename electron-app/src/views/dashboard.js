@@ -243,6 +243,15 @@ async function renderDash() {
                   пререгистрация“ (v2.4.69, находка Г10) — дотук водеше в целия
                   списък, където кои са тези N не личеше по нищо. */''}
             <b>${r.today.reregDue ? `<a href="#readers" onclick="event.preventDefault();dashOpenRereg()">${r.today.reregDue}</a>` : '0'}</b></div>
+          ${/* Н2 (v2.4.96; Koha 26.05, bug 41814): децата, навършили 14 г. —
+                в „За днес“, тоест и в класическото, и в новото табло. Числото
+                води в „Читатели“ с включен филтър; категорията не се сменя сама.
+                Децата без дата на раждане се казват отделно — за тях не може да
+                се знае и НЕ се броят за навършили. */''}
+          ${r.today.turned14 || r.today.childNoBirth ? `<div><span>Навършили 14 г. (в категория „дете до 14 г.“)</span>
+            <b>${r.today.turned14 ? `<a href="#readers" onclick="event.preventDefault();dashOpenAge14('turned')" title="Отваря „Читатели“ само с тях — категорията се сменя от картона">${r.today.turned14}</a>` : '0'}</b></div>` : ''}
+          ${r.today.childNoBirth ? `<div><span>${r.today.childNoBirth === 1 ? '1 дете' : r.today.childNoBirth + ' деца'} без дата на раждане — не може да се провери</span>
+            <b><a href="#readers" onclick="event.preventDefault();dashOpenAge14('nobirth')" title="Отваря „Читатели“ само с тях — впишете датата на раждане">${r.today.childNoBirth}</a></b></div>` : ''}
           <div><span>Просрочие над 60 дни — преценете „липсваща“</span>
             <b>${r.today.longOverdue ? `<a href="#over">${r.today.longOverdue}</a>` : '0'}</b></div>
           ${r.today.suspendedNow ? `<div><span>Читатели с наказание в момента</span><b>${r.today.suspendedNow}</b></div>` : ''}
@@ -308,6 +317,8 @@ function dashHeroHtml(r) {
         <span class="badge ${closed ? 'warn' : 'ok'}">${closed ? 'затворен ден' : 'работен ден'}</span>
         ${r.overdueCount ? `<a class="dashHero-chip warn" href="#over">${pl(r.overdueCount, 'просрочено заемане', 'просрочени заемания')}</a>` : ''}
         ${r.holdsReady ? `<a class="dashHero-chip" href="#circ">${pl(r.holdsReady, 'заделена книга чака', 'заделени книги чакат')}</a>` : ''}
+        ${/* Н2 (v2.4.96): в новото табло — и като плочка горе, до другите неща „за днес“. */''}
+        ${r.today && r.today.turned14 ? `<a class="dashHero-chip" href="#readers" onclick="event.preventDefault();dashOpenAge14('turned')">Навършили 14 г.: ${r.today.turned14}</a>` : ''}
       </div>
     </div>`;
 }
@@ -416,6 +427,17 @@ function dashOpenRereg() {
   go('readers');
 }
 window.dashOpenRereg = dashOpenRereg;
+/* „Навършили 14 г.“ / „деца без дата на раждане“ → „Читатели“ с филтъра (Н2,
+   v2.4.96). Останалите филтри се нулират — броят трябва да съвпадне с таблото. */
+/** @param {'turned' | 'nobirth'} kind */
+function dashOpenAge14(kind) {
+  if (typeof READERS_FILTER_AGE14 !== 'undefined') {
+    READERS_FILTER_AGE14 = kind;
+    READERS_FILTER_REREG = ''; READERS_FILTER_CONSENT = ''; READERS_FILTER_CAT = ''; READERS_FILTER_STATUS = ''; READERS_QUERY = '';
+  }
+  go('readers');
+}
+window.dashOpenAge14 = dashOpenAge14;
 /* Какво значи състоянието на документ, който не е „наличен“ (Г9, v2.4.69). */
 const DASH_STATUS_HINT = {
   'липсващ': 'не е намерен при инвентаризация — ако е в ръцете ви, заемането на гишето пита „Документът е намерен?“',

@@ -127,6 +127,15 @@ module.exports = function registerGdprHandlers(ipcMain, deps) {
      (handlers/notices.js). Такова се пази, докато книгата не се върне. */
   const NOTICE_NOT_LIVE = `NOT EXISTS (SELECT 1 FROM loans l WHERE l.reader_id = notice_log.reader_id
        AND l.date_in IS NULL AND l.date_due IS NOT NULL AND l.date_due <= substr(notice_log.ts, 1, 10))`;
+  /* НАПОМНЯНИЯ НА ВЕЧЕ ИЗТРИТ ЧИТАТЕЛ (v2.4.96, Н7). notice_log.reader_id няма
+     външен ключ, а „Изтрий“ в картона (readers:delete) не трие регистъра —
+     редът остава „сирак“. Докато в него имаше само степен и канал, това беше
+     безобидно; от v2.4.96 той носи ТЕКСТА на писмото — с името на човек, когото
+     вече няма в картотеката. Такъв ред не служи на нищо (няма заемания, по
+     които да се брои стълбицата), затова анонимизирането го премахва БЕЗ
+     оглед на срока. Условието за срока (>= @cutoff) е само за да не се брои
+     два пъти с горния ред — по-старите сираци отпадат и от него. */
+  const NOTICE_ORPHAN = 'NOT EXISTS (SELECT 1 FROM readers r WHERE r.id = notice_log.reader_id)';
   const OTHER_COUNTS = [
     `SELECT COUNT(*) AS n FROM holds WHERE status IN ('изпълнена', 'отказана')
        AND substr(COALESCE(resolved_at, placed_at), 1, 10) < @cutoff AND reader_id != @anon`,
@@ -135,6 +144,7 @@ module.exports = function registerGdprHandlers(ipcMain, deps) {
     `SELECT COUNT(*) AS n FROM mzs_requests WHERE date < @cutoff
        AND requester IS NOT NULL AND requester != '${ANON_MARK}'`,
     `SELECT COUNT(*) AS n FROM notice_log WHERE substr(ts, 1, 10) < @cutoff AND ${NOTICE_NOT_LIVE}`,
+    `SELECT COUNT(*) AS n FROM notice_log WHERE substr(ts, 1, 10) >= @cutoff AND ${NOTICE_ORPHAN}`,
     `SELECT COUNT(*) AS n FROM housebound_visits WHERE date < @cutoff AND reader_id != @anon`,
     /* Личните съобщения до читател (v2.4.82) — кореспонденция, не отчетност:
        след срока отпадат изцяло (в снимката и без това пътуват само 180 дни). */
@@ -148,6 +158,7 @@ module.exports = function registerGdprHandlers(ipcMain, deps) {
     `UPDATE mzs_requests SET requester = '${ANON_MARK}'
        WHERE date < @cutoff AND requester IS NOT NULL AND requester != '${ANON_MARK}'`,
     `DELETE FROM notice_log WHERE substr(ts, 1, 10) < @cutoff AND ${NOTICE_NOT_LIVE}`,
+    `DELETE FROM notice_log WHERE substr(ts, 1, 10) >= @cutoff AND ${NOTICE_ORPHAN}`,
     `UPDATE housebound_visits SET reader_id = @anon WHERE date < @cutoff AND reader_id != @anon`,
     `DELETE FROM reader_messages WHERE substr(created_at, 1, 10) < @cutoff`
   ];
@@ -615,7 +626,30 @@ module.exports = function registerGdprHandlers(ipcMain, deps) {
         }
         const visitsMoved = db.prepare('UPDATE housebound_visits SET reader_id = ? WHERE reader_id = ?')
           .run(anonId, id).changes;
-        const noticesGone = db.prepare('DELETE FROM notice_log WHERE reader_id = ?').run(id).changes;
+        const noticesOwnGone = db.prepare('DELETE FROM notice_log WHERE reader_id = ?').run(id).changes;
+        /* ТЕКСТЪТ НА НАПОМНЯНИЯТА НА ДРУГИ ЧИТАТЕЛИ (v2.4.96, Н7).
+           (а) От v2.4.96 notice_log.body пази текста на писмото — с името на
+               адресата. Собствените напомняния на читателя отпадат по-горе, но
+               писмото до ДЕТЕ се адресира до родителя/настойника („Уважаем(а)
+               Петя Детска (родител на Ани Детска)“), а родителят може сам да е
+               читател — и тогава името му стои в чужд ред.
+           (б) Заличаване по чл. 17 ОРЗД, което оставя името в текста на чуждо
+               напомняне, не е заличаване — същият капан като пътя на
+               запазения PDF в одитната следа.
+           (в) Редът на другия читател остава (той е НЕГОВОТО напомняне и
+               стълбицата на степените го брои), а в текста се заменя само
+               цялото име по същото правило като в следата (mentionsIdentity /
+               replaceNames: цяло име, „(карта N)“ — неговата). */
+        let noticesScrubbed = 0;
+        if (ident.names.size) {
+          const setBody = db.prepare('UPDATE notice_log SET body = ? WHERE id = ?');
+          for (const row of db.prepare("SELECT id, body FROM notice_log WHERE body IS NOT NULL AND body <> ''").all()) {
+            if (!mentionsIdentity(row.body, ident)) continue;
+            const next = replaceNames(row.body, ident);
+            if (next !== row.body) noticesScrubbed += setBody.run(next, row.id).changes;
+          }
+        }
+        const noticesGone = noticesOwnGone + noticesScrubbed;
         /* Личните съобщения до читателя (v2.4.82) — изтриват се, не се
            прехвърлят: това е кореспонденция с човека, не статистика. (Каскадата
            от readers би ги отнесла и сама; тук е изрично, за да се броят.) */

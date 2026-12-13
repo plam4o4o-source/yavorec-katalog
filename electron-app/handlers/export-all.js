@@ -180,7 +180,13 @@ module.exports = function registerExportAllHandlers(ipcMain, deps) {
     housebound_profiles: ['note'],
     housebound_visits: ['note'],
     acquisitions: ['donor_address'],
-    audit_log: ['detail']
+    audit_log: ['detail'],
+    /* v2.4.96 (Н7): текстът на напомнянето — „Уважаем(а) Иван Петров…“, при
+       дете и името на родителя, заглавията, които държи, и сумата, която
+       дължи. Същото правило като audit_log.detail: при заключена защита
+       отпада, а редът (дата, степен, канал, служител) остава — той е
+       отчетността. Служителят (employee) не е личен данни на читател. */
+    notice_log: ['body']
   };
   /* ТЪРСЕНИЯТА В „ЧИТАТЕЛИ“ СА ТРЕТОТО МЯСТО С ТЕЛЕФОНИ И ФАМИЛИИ
      (v2.4.71, кръг 45, М3).

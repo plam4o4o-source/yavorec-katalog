@@ -659,9 +659,15 @@ test('7. протокол от инвентаризация: обхват, пр�
     for (const col of ['№', 'Инв. №', 'Автор и заглавие', 'Бр.', 'Стойност']) assert.ok(p.includes(col));
     // Редът с 3 екземпляра носи колона „Бр.“ и означението „бройка × цена“ —
     // точно както актът (actQtyMark), за да се четат двата документа еднакво.
-    assert.match(p, seq('1004', 'Стар многоекземплярен запис', '3', '3 ×', E.mny(4)));
-    assert.match(p, seq('1006', 'Намерена при подреждане', '1', E.mny(3.5)));
-    assert.match(p, seq('1007', 'Вазов, Иван. Пристигнала през януари', '1', E.mny(9)));
+    /* v2.4.96 (Н12): след инв. № стоят „Сигнатура“ и „Отдел“ — къде да се търси
+       документът на рафта (тук сигнатурата е собствената „Б-…“ на записа).
+       Бройката, „3 × цена“ и сборът са същите: добавени са колони, числата не
+       се пипат. Редът на изброяване е по рафта (отдел, сигнатура) — тук съвпада
+       с инвентарния, защото отделът е един, а „Б-1004“ < „Б-1006“ < „Б-1007“. */
+    for (const col of ['Сигнатура', 'Отдел']) assert.ok(p.includes(col));
+    assert.match(p, seq('1004', 'Б-1004', 'за възрастни', 'Стар многоекземплярен запис', '3', '3 ×', E.mny(4)));
+    assert.match(p, seq('1006', 'Б-1006', 'за възрастни', 'Намерена при подреждане', '1', E.mny(3.5)));
+    assert.match(p, seq('1007', 'Б-1007', 'за възрастни', 'Вазов, Иван. Пристигнала през януари', '1', E.mny(9)));
     const v = s.missing.reduce((n, m) => n + (Number(m.price) || 0) * Number(m.quantity), 0);
     assert.match(p, seq('ОБЩО 5 документа (3 инвентарни номера)', E.mny(v)));
   });
@@ -1294,7 +1300,9 @@ test('15. регистрите на документите: пълнота ср�
     'printMzsDoc', 'printAnalytics', 'printChronicle', 'printPersons', 'printLabelsAll', 'printLabelsRange',
     'printSignatureLabelsAll', 'printSignatureLabelsRange', 'printReportDoc',
     // Периодиката (кръг 37): абонаментният списък за годината и кардексът.
-    'printPeriodikaYear', 'printPeriodicalCard'];
+    'printPeriodikaYear', 'printPeriodicalCard',
+    // v2.4.96 (Н7): копие на напомняне от регистъра на напомнянията (записаният текст).
+    'printNoticeCopy'];
   const expectedExporters = ['exportReadersCsv', 'exportDnevnikCsv', 'exportCatalogCsv',
     'exportCatalog', 'exportMarc', 'exportDc', 'exportAuditCSV', 'exportKatalogPage'];
   assert.deepEqual([...printers].sort(), expectedPrinters.slice().sort(), 'изброяването на печатните функции се разминава с кода');

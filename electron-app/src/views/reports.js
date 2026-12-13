@@ -4,12 +4,27 @@
    произволни справки, а точно таблиците, които читалищна библиотека реално подава
    към регионалната библиотека/Министерството на културата, готови за печат. */
 let REPORT_ID = null, REPORT_YEAR = null;
+/* ПЕРИОДЪТ НА КАСОВИЯ ОТЧЕТ (v2.4.96, Н5). Справките дотук бяха само за година
+   (needsYear); касовият отчет е първата за период от–до. Празно = „днес“ —
+   при всяко отваряне на екрана, не денят, в който програмата е пусната. */
+let REPORT_FROM = '', REPORT_TO = '';
+function repPeriodChange() {
+  const f = $('#repPeriod [name=from]'), t = $('#repPeriod [name=to]');
+  REPORT_FROM = f ? f.value : '';
+  REPORT_TO = t ? t.value : '';
+  renderReports();
+}
+window.repPeriodChange = repPeriodChange;
+function repPeriodToday() { REPORT_FROM = ''; REPORT_TO = ''; renderReports(); }
+window.repPeriodToday = repPeriodToday;
 async function renderReports() {
   const catalog = await call(window.api.reports.list());
   if (!catalog) return;
   const id = REPORT_ID || (catalog[0] && catalog[0].id);
   const y = REPORT_YEAR || yr();
   const def = catalog.find(c => c.id === id);
+  const pFrom = REPORT_FROM || today();
+  const pTo = REPORT_TO || (REPORT_FROM ? REPORT_FROM : today());
   $('#view').innerHTML = `
     <div class="toolbar">
       <select id="repSel" aria-label="Справка" onchange="REPORT_ID=this.value;renderReports()">
@@ -22,6 +37,11 @@ async function renderReports() {
       <span style="flex:1"></span>
       <button class="btn" onclick="printReportDoc()">Печат / PDF</button>
     </div>
+    ${def && def.needsPeriod ? `<div class="toolbar" id="repPeriod" style="align-items:flex-end">
+      <div style="min-width:170px">${fld('От дата', 'from', { type: 'date', val: pFrom, onchange: 'repPeriodChange()' })}</div>
+      <div style="min-width:170px">${fld('До дата', 'to', { type: 'date', val: pTo, onchange: 'repPeriodChange()' })}</div>
+      <button class="btn" style="margin-bottom:12px" onclick="repPeriodToday()">Днес</button>
+    </div>` : ''}
     ${def && def.hint ? `<div class="note" style="margin-top:0">${esc(def.hint)}</div>` : ''}
     <div id="repBody">Зареждане…</div>
   `;
@@ -32,7 +52,13 @@ async function renderReports() {
      справка се изхвърля СЪЗНАТЕЛНО още преди заявката. */
   window._REPORT = null;
   if (!id) { $('#repBody').innerHTML = '<span class="hint">Изберете справка.</span>'; return; }
-  const r = await call(window.api.reports.run({ id, year: y }));
+  /* Обърнат период — казва се още тук; обработчикът така или иначе го отказва. */
+  if (def && def.needsPeriod && pFrom > pTo) {
+    $('#repBody').innerHTML = '<div class="note" style="border-left-color:var(--red)">Началната дата (' + bg(pFrom)
+      + ') е след крайната (' + bg(pTo) + ') — разменете ги. Отчетът не е изготвен.</div>';
+    return;
+  }
+  const r = await call(window.api.reports.run(def && def.needsPeriod ? { id, from: pFrom, to: pTo } : { id, year: y }));
   if (!r) {
     $('#repBody').innerHTML = '<div class="note" style="border-left-color:var(--red)">'
       + 'Справката не можа да бъде изготвена. Опитайте отново, а ако се повтори — проверете дали базата не е '
@@ -75,7 +101,88 @@ function reportCoverageNote(r) {
     + (prazni > 0 ? ` Още ${prazni} ${prazni === 1 ? 'ден е отварян' : 'дни са отваряни'} в Дневника, но ${prazni === 1 ? 'е останал' : 'са останали'} без нито едно число — ${prazni === 1 ? 'той не се брои' : 'те не се броят'} за вписан работен ден.` : '')
     + (r.daysOnClosed ? ` От вписаните ${r.daysOnClosed} ${r.daysOnClosed === 1 ? 'е в ден' : 'са в дни'}, отбелязан(и) като затворен(и) в календара на библиотеката — проверете календара или числата.` : '');
 }
+/* ---------------- Касов отчет за период (v2.4.96, Н5) ----------------
+   Числата и видовете идват готови от обработчика (handlers/stats.js,
+   cashReport) — тук само се показват, на екрана и на хартия с едни и същи
+   помощници, за да казват двата листа едно и също. Сборовете са в евро (mny). */
+function cashPeriodText(r) {
+  return r.from === r.to ? 'за ' + bg(r.from) + ' г.' : 'от ' + bg(r.from) + ' до ' + bg(r.to) + ' г.';
+}
+function cashTypeLabel(r, t) {
+  const x = (r.byType || []).find(b => b.type === t);
+  return x ? x.label : t;
+}
+function cashCount(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+/* Часът на записа; ако плащането е вписано в друг ден (с минала дата), се казва
+   кога — иначе часът изглежда като час от деня на плащането. */
+function cashTime(p) {
+  if (!p.time) return '—';
+  return esc(p.time) + (p.enteredOn ? ' (вписано на ' + bg(p.enteredOn) + ')' : '');
+}
+function cashPaymentRows(r) {
+  return (r.payments || []).map(p => [
+    bg(p.date), cashTime(p), String(p.id),
+    esc(p.reader) + (p.card_no ? ' (карта ' + esc(p.card_no) + ')' : ''),
+    mny(p.amount), esc(p.employee || r.unknownLabel),
+    esc((p.types || []).map(t => cashTypeLabel(r, t)).join(', ') || '—')
+  ]);
+}
+function cashAnnulledRows(r) {
+  return (r.annulled || []).map(a => [
+    bg(a.annulledOn) + ' ' + esc(a.time || ''), a.receipt == null ? '—' : String(a.receipt), bg(a.date),
+    esc(a.reader), mny(a.amount),
+    esc(a.reason || '(без причина — изтрито преди v2.4.71)'),
+    esc(a.acceptedBy || '—') + ' / ' + esc(a.annulledBy || '—')
+  ]);
+}
+const CASH_PAY_HEAD = ['Дата', 'Час на записа', 'Квитанция №', 'Читател', 'Сума', 'Служител', 'За какво'];
+const CASH_ANNUL_HEAD = ['Анулирано на', 'Квитанция №', 'Платено на', 'Читател', 'Сума', 'Причина', 'Приел / анулирал'];
+/* Таблица от готови (вече екранирани) клетки; `num` — номерата на колоните с числа. */
+function cashTable(head, rows, num, paper, foot) {
+  const td = (x, i) => `<td${!paper && num.includes(i) ? ' class="num"' : ''}>${x}</td>`;
+  return `<table${paper ? '' : ' class="ledger"'}><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${
+    rows.length ? rows.map(row => `<tr>${row.map(td).join('')}</tr>`).join('')
+      : `<tr><td colspan="${head.length}"${paper ? '' : ' class="empty"'}>няма</td></tr>`}${
+    foot ? `<tr style="font-weight:700">${foot.map(td).join('')}</tr>` : ''}</tbody></table>`;
+}
+function cashByEmployeeTable(r, paper) {
+  return cashTable(['Служител', 'Бр. плащания', 'Сума'],
+    (r.byEmployee || []).map(e => [esc(e.label), String(e.count), mny(e.sum)]), [1, 2], paper,
+    ['Общо', String(r.count), mny(r.total)]);
+}
+function cashByTypeTable(r, paper) {
+  return cashTable(['За какво са платени', 'Сума'],
+    (r.byType || []).map(t => [esc(t.label), mny(t.sum)]), [1], paper, ['Общо', mny(r.total)]);
+}
+function cashUnknownNote(r) {
+  if (!r.unknownCount) return '';
+  return cashCount(r.unknownCount, 'плащане е', 'плащания са') + ' без служител — „' + esc(r.unknownLabel)
+    + '“: записани са преди v2.4.96 (тогава програмата не пазеше кой приема парите) или когато горе в лентата '
+    + 'не е бил избран служител. Кой ги е приел, базата не знае — сверете ги с квитанциите.';
+}
+function cashReportScreenHtml(r) {
+  return `
+    <div class="kpis" style="margin-bottom:16px">
+      ${kpi(KPI_ICONS.money, mny(r.total), 'Приети ' + cashPeriodText(r), cashCount(r.count, 'плащане', 'плащания'))}
+      ${kpi(KPI_ICONS.check, mny(r.annulledTotal), 'Анулирани квитанции', cashCount(r.annulledCount, 'анулиране', 'анулирания'))}
+    </div>
+    ${r.unknownCount ? `<div class="note w" style="margin-bottom:12px">${cashUnknownNote(r)}</div>` : ''}
+    <div class="grid g2">
+      <div class="card"><h3 style="margin-top:0">По служител</h3>${cashByEmployeeTable(r, false)}</div>
+      <div class="card"><h3 style="margin-top:0">По вид — за какво са платени парите</h3>${cashByTypeTable(r, false)}
+        <div class="hint" style="margin-top:8px">Плащането покрива най-старото задължение на читателя първо — същото правило като в сметката и в „Събрани обезщетения“ на статистиката. Надплатеното е аванс, докато не се начисли ново задължение.</div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Плащания ${cashPeriodText(r)}</h3>
+      <div class="wrap" tabindex="0" role="region" aria-label="Плащания — таблица, превърта се хоризонтално">${
+        cashTable(CASH_PAY_HEAD, cashPaymentRows(r), [2, 4], false)}</div></div>
+    <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Анулирани квитанции ${cashPeriodText(r)} — ${mny(r.annulledTotal)}</h3>
+      <div class="hint" style="margin-bottom:8px">Анулираните плащания са изтрити от сметките и НЕ влизат в приетото по-горе; тук са по одитната следа, с причината. Квитанцията трябва да е върната от читателя.</div>
+      <div class="wrap" tabindex="0" role="region" aria-label="Анулирани квитанции — таблица, превърта се хоризонтално">${
+        cashTable(CASH_ANNUL_HEAD, cashAnnulledRows(r), [1, 4], false)}</div></div>
+    <div class="hint" style="margin-top:12px">Преброеното в касата, разликата и подписите на касиера и на приемащия се попълват на разпечатката („Печат / PDF“).</div>`;
+}
 function reportBodyHtml(r) {
+  if (r.id === 'cash_report') return cashReportScreenHtml(r);
   if (r.id === 'annual_ab') {
     const rowHtml = (cols) => `<tr><td>За ${r.year} г.</td>${cols.map(([k]) => `<td>${dnevnikCell(r.totals, k)}</td>`).join('')}</tr>`;
     return `
@@ -188,7 +295,30 @@ function prTable(headers, rows, valCol) {
       return `<tr><td>${esc(k)}</td><td>${n}</td>${valCol ? `<td>${mny(v || 0)}</td>` : ''}</tr>`;
     }).join('') : `<tr><td colspan="${headers.length}">няма данни</td></tr>`}</tbody></table>`;
 }
+/* Разпечатката на касовия отчет. Редът е: плащанията, анулираните, по
+   служител и НАЙ-ОТДОЛУ по вид — последната таблица е кратка, и с нея на листа
+   с подписите остават сборът, „Преброени в касата“ и „Разлика“ (ppKeepTails в
+   core.js слага бележките и подписите в последния ред на последната таблица —
+   подписът не остава сам на лист). */
+function cashReportPrintHtml(r) {
+  return `
+    <div class="pmeta">Касов отчет ${cashPeriodText(r)} — приети ${cashCount(r.count, 'плащане', 'плащания')}, ${mny(r.total)}${
+      r.annulledCount ? '; анулирани ' + cashCount(r.annulledCount, 'квитанция', 'квитанции') + ', ' + mny(r.annulledTotal) + ' (не влизат в приетото)' : ''}</div>
+    ${r.unknownCount ? `<div class="pmeta" style="font-size:8.5pt">${cashUnknownNote(r)}</div>` : ''}
+    <div class="pmeta"><b>Плащания</b></div>
+    ${cashTable(CASH_PAY_HEAD, cashPaymentRows(r), [], true)}
+    <div class="pmeta"><b>Анулирани квитанции</b> — изтрити от сметките, по одитната следа</div>
+    ${cashTable(CASH_ANNUL_HEAD, cashAnnulledRows(r), [], true)}
+    <div class="pmeta"><b>По служител</b></div>
+    ${cashByEmployeeTable(r, true)}
+    <div class="pmeta"><b>По вид — за какво са платени парите</b> (плащането покрива най-старото задължение на читателя първо; надплатеното е аванс)</div>
+    ${cashByTypeTable(r, true)}
+    <div class="pmeta">Приети по документи: <b>${mny(r.total)}</b><br><br>
+      Преброени в касата: ………………………………<br><br>
+      Разлика: ………………………………</div>`;
+}
 function reportPrintHtml(r) {
+  if (r.id === 'cash_report') return cashReportPrintHtml(r);
   if (r.id === 'annual_ab') {
     /* Същите колони като в Дневника — и същото разделяне по листове. Измерено:
        на А4 пейзаж с поле 10 mm полезната ширина е 1047 px, а таблицата излиза
@@ -282,11 +412,16 @@ function printReportDoc() {
   /* Годишният отчет А/Б ползва плътния печатен стил на Дневника (DNEVNIK_PRINT_CSS
      в src/views/dnevnik.js, v2.4.69, Е10) — таблиците са същите. */
   const ab = r.id === 'annual_ab';
-  setPrintPage({ name: (r.title || 'Справка') + ' — ' + r.year, landscape: ab, margin: '10mm',
-    extraCss: ab ? DNEVNIK_PRINT_CSS : '' });
+  /* Касовият отчет (v2.4.96, Н5) е за период, не за година, и се подписва от
+     касиера (който предава парите) и от приемащия (счетоводител, председател) —
+     не от „Библиотекар“ и ръководителя, както годишните справки. */
+  const cash = r.id === 'cash_report';
+  setPrintPage({ name: (r.title || 'Справка') + ' — ' + (cash ? (r.from === r.to ? bg(r.from) : bg(r.from) + '–' + bg(r.to)) : r.year),
+    landscape: ab, margin: '10mm', extraCss: ab ? DNEVNIK_PRINT_CSS : '' });
   doPrint(`<div class="pdoc${ab ? ' dnvDoc' : ''}">${shead()}
-    <h2 style="font-size:14pt">${esc(r.title || 'Справка')}</h2>
+    <h2 style="font-size:14pt">${esc(r.title || 'Справка')}${cash ? ' ' + cashPeriodText(r) : ''}</h2>
     ${body}
-    ${ssig(['Библиотекар: …………………', esc((SETTINGS_CACHE || {}).director_role || 'Ръководител') + ': …………………'])}</div>`);
+    ${cash ? ssig(['Касиер: …………………', 'Приел: …………………'])
+      : ssig(['Библиотекар: …………………', esc((SETTINGS_CACHE || {}).director_role || 'Ръководител') + ': …………………'])}</div>`);
 }
 window.printReportDoc = printReportDoc;

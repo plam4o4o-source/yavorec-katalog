@@ -631,6 +631,10 @@ test('19. всеки документ, издаден от src/views/, е пок
     'printReaderCard',              // 11
     'printCardOne', 'printCardsAll',// 12
     'printOverdueNotices',          // 13
+    /* v2.4.96 (Н7): копие на напомняне от регистъра — ЗАПИСАНИЯТ текст с бележка
+       „копие на напомняне от <дата>“; проверява се по същество в
+       test/napomnyania-v2496.test.js. */
+    'printNoticeCopy',
     'printMzsDoc',                  // 14
     'printAnalytics', 'printChronicle', 'printPersons', // 15
     'printLabelsAll', 'printLabelsRange',

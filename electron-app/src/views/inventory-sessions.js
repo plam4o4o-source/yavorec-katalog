@@ -412,6 +412,19 @@ async function doCloseInvent() {
   INVENT_SESSION = null;
   closeModal();
   const over = Math.max(0, r.missing - r.allowedLoss);
+  /* СПИСЪКЪТ НА ЛИПСИТЕ — ТУК, СЪС СИГНАТУРА И ОТДЕЛ (v2.4.96, Н12).
+     Дотук прозорецът казваше само „Липсващи: 7“ и пращаше към протокола. А
+     точно сега, преди актът по чл. 30, т. 6, е мигът да се обиколят рафтовете
+     още веднъж — затова редовете идват веднага, в реда на рафта, със същите
+     данни като протокола (inventorySessions:get — един източник; приключването
+     е записало снимката преди този ред). Показват се до 200 реда в прозорец с
+     превъртане; целият списък е в протокола. */
+  const MISS_SHOW = 200;
+  let missList = /** @type {NonNullable<IpcData<'inventorySessions:get'>>['missing']} */ ([]);
+  if (r.mode === 'full' && r.missingRows) {
+    const s = await call(window.api.inventorySessions.get(doneId));
+    missList = s ? invShelfSorted(s.missing) : [];
+  }
   modal('Инвентаризацията е приключена', `
     <div class="hint" style="margin-bottom:10px">Вид: <b>${r.mode === 'full' ? 'пълна проверка' : 'представителна проверка (чл. 40, т. 2)'}</b></div>
     <div class="cards" style="margin-bottom:14px">
@@ -480,7 +493,16 @@ async function doCloseInvent() {
     ${r.mode === 'full'
       ? `<p style="font-size:13px">Липсващите документи са отбелязани със статус „липсващ“. Отчислете ги с акт по
          <b>чл. 30, т. 6</b>, ако е приложимо.</p>`
-      : ''}`,
+      : ''}
+    ${missList.length ? `<h3 style="font-size:14px;margin:12px 0 6px" id="ivMissH">Липсващите — в реда на рафта</h3>
+      <div class="hint" style="margin:0 0 6px">Преди акта потърсете ги още веднъж на мястото им: по отдел, после по сигнатура.</div>
+      <div class="wrap" style="max-height:260px"><table class="ledger" id="ivMissT" aria-labelledby="ivMissH"><thead><tr>
+        <th>Отдел</th><th>Сигнатура</th><th>Инв. №</th><th>Автор и заглавие</th></tr></thead><tbody>
+      ${missList.slice(0, MISS_SHOW).map(m => `<tr><td>${esc(m.department || '—')}</td><td class="nowrap">${esc(m.call_no || '—')}</td>
+        <td class="num">${m.inv_number ?? '—'}</td><td>${esc(authorTitleText(m.author, m.title))}</td></tr>`).join('')}
+      </tbody></table></div>
+      ${missList.length > MISS_SHOW ? `<div class="hint">Показани са първите ${MISS_SHOW} от ${missList.length.toLocaleString('bg-BG')}
+        инвентарни номера — целият списък, в същия ред, е в протокола.</div>` : ''}` : ''}`,
     /* Бутонът „Проект за акт от липсите“ (v2.4.56). Дотук тук пишеше само
        „Отчислете ги с акт по чл. 30, т. 6“ и с това връзката свършваше:
        инвентарните номера се въвеждаха или сканираха НАНОВО, един по един, при
@@ -653,6 +675,28 @@ function inventScopeText(s) {
   if (!scope || scope === 'целият фонд' || scope === depText) return esc(depText);
   return esc(scope) + ' · ' + esc(depText);
 }
+/* РЕДЪТ НА РАФТА (v2.4.96, Н12 — Koha 26.05, bugs 38946 и 41126).
+   Липсите се изброяват така, както се обикалят рафтовете: по отдел, после по
+   сигнатура, с ЕСТЕСТВЕНА подредба на числата — „В 9“ преди „В 84“, „821.163.2-31“
+   преди „821.163.2-32“ (Intl.Collator с numeric: true, както аналитичното
+   описание от v2.4.88). Дотук редът беше по инвентарен номер — удобен за
+   регистъра, безполезен за търсене: два съседни реда в протокола бяха на два
+   края на читалнята. Ред без отдел или без сигнатура отива най-отзад в групата
+   си (не може да се намери по адрес), а равните — по инвентарен номер, за да е
+   подредбата една и съща при всяко отпечатване. Подреждат се КОПИЕ: s.missing
+   стои по инвентарен номер, защото на него стъпва проектът за акт. Функцията е
+   една за протокола и за прозореца след приключването. */
+const INV_SHELF_CMP = new Intl.Collator('bg', { numeric: true, sensitivity: 'base' }).compare;
+/** @template {{ department?: string | null; call_no?: string | null; inv_number?: number | null }} T @param {T[]} rows @returns {T[]} */
+function invShelfSorted(rows) {
+  const key = (v) => String(v == null ? '' : v).trim();
+  const byText = (a, b) => (!a && !b) ? 0 : !a ? 1 : !b ? -1 : INV_SHELF_CMP(a, b);
+  return (rows || []).slice().sort((a, b) =>
+    byText(key(a.department), key(b.department))
+    || byText(key(a.call_no), key(b.call_no))
+    || ((a.inv_number ?? Infinity) - (b.inv_number ?? Infinity)));
+}
+window.invShelfSorted = invShelfSorted;
 async function printInventProtocol(id) {
   const s = await call(window.api.inventorySessions.get(id));
   if (!s) return;
@@ -759,18 +803,25 @@ async function printInventProtocol(id) {
       изпратени по входящи заявки, не се проверяват на място и не се смятат за липсващи.` : ''}${
       s.addedLate ? `<br><b>Постъпили след началото на проверката:</b> ${s.addedLate} — вписани в инвентарната книга,
       докато проверката е текла, и несканирани; не са били във фонда при започването и не се смятат за липсващи.` : ''}</div>
-    ${missing ? `<table><thead><tr><th>№</th><th>Инв. №</th><th>Автор и заглавие</th>${
+    ${/* СИГНАТУРА И ОТДЕЛ (v2.4.96, Н12) — къде трябва да стои документът,
+         в реда на рафта (invShelfSorted по-горе). Числата на протокола не се
+         пипат: бройката, стойността и редът ОБЩО са същите, сменя се само
+         редът на изброяване и има две колони повече. Колоните са тесни и се
+         пренасят — листът остава A4 портрет (test/fond-v2496 го мери в
+         Chromium). */''}
+    ${missing ? `<table><thead><tr><th>№</th><th>Инв. №</th><th>Сигнатура</th><th>Отдел</th><th>Автор и заглавие</th>${
       /* Колоната „Бр.“ излиза САМО когато някой ред носи бройка, различна от
          един документ — по същото правило като в акта (showQty там). При
          редовни данни един инвентарен номер е един екземпляр и колоната би
          била константа 1; при заварен неразделен запис без нея документът се
          сумира на едно число, а твърди друго. */''
       }${missing !== missingRows ? '<th>Бр.</th>' : ''}<th>Стойност, € / лв.</th></tr></thead><tbody>
-    ${s.missing.map((m, n) => `<tr><td>${n + 1}</td><td>${m.inv_number ?? ''}</td>
+    ${invShelfSorted(s.missing).map((m, n) => `<tr><td>${n + 1}</td><td>${m.inv_number ?? ''}</td>
+      <td>${esc(m.call_no || '—')}</td><td>${esc(m.department || '—')}</td>
       <td>${esc(authorTitleText(m.author, m.title))}</td>${
       missing !== missingRows ? `<td>${invQty(m)}</td>` : ''}<td>${
       m.price == null ? '—' : mQtyMark(m) + mny(m.price)}</td></tr>`).join('')}
-    <tr><td colspan="${missing !== missingRows ? 4 : 3}"><b>ОБЩО ${missing} ${missing === 1 ? 'документ' : 'документа'}${
+    <tr><td colspan="${missing !== missingRows ? 6 : 5}"><b>ОБЩО ${missing} ${missing === 1 ? 'документ' : 'документа'}${
       missing !== missingRows ? ` (${missingRows} ${missingRows === 1 ? 'инвентарен номер' : 'инвентарни номера'})` : ''
       }</b></td><td><b>${mny(missingValue)}</b></td></tr>
     </tbody></table>`

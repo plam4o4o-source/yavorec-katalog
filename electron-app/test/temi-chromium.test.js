@@ -82,6 +82,8 @@ function AUDIT(rootSel) {
 const MODALS = ['bookForm()', 'bookForm(1)', 'readerForm()', 'readerForm(1)', 'accountModal(1)', 'acqForm()', 'actForm()',
   'chronicleForm()', 'analyticForm()', 'periodicalForm()', 'mzsForm()', 'chooseEmployeeModal()', 'bookCopyForm(1)',
   "dnevnikDayForm(new Date().toISOString().slice(0, 10))", "askConfirm('Проба на потвърждение', {})",
+  'readerForm(11)', 'readerAge14Dialog(11)', // v2.4.96 (Н2): картонът на навършило 14 г. дете и „Смени категорията“
+  'openReminders()', 'openNoticeLog()', // v2.4.96 (Н7): „Напомняния“ (с бутона за регистъра) и „Регистър на напомнянията“
   "toast('Проба: записано', 'ok')", "toast('Проба: внимание', 'warn')", "toast('Проба: грешка', 'err')"];
 
 test('Chromium: новите теми — контраст навсякъде, бял печат в тъмната тема, тъмни полета', { skip: SKIP, timeout: 300000 }, async () => {
@@ -99,6 +101,14 @@ test('Chromium: новите теми — контраст навсякъде, �
         E.addDays(T, -(i * 5)), 'наличен', T, i % 4 ? 'за възрастни' : 'за деца', 'български').lastInsertRowid);
     }
     for (let i = 1; i <= 10; i++) insR.run('Читател Пробен ' + i, 'Ч-' + String(i).padStart(4, '0'), i % 3 ? 'възрастен' : 'дете', 'активен', E.addDays(T, -i * 30), '0888 10000' + i);
+    /* v2.4.96 (Н2): дете, навършило 14 г. (№ 11 — с онлайн достъп и гарант, за
+       прозореца „Смени категорията“), и дете без дата на раждане (№ 12) — за
+       реда/плочката на таблото, бележката и етикетите в „Читатели“. */
+    db.prepare(`INSERT INTO readers (name, card_no, category, status, gdpr_consent, registered_at, phone, birth_date,
+        guarantor_name, guarantor_relation, guarantor_phone, online_consent, online_consent_date)
+      VALUES ('Дете Пораснало', 'Ч-0011', 'дете до 14 г.', 'активен', 1, ?, '0888 100011', ?, 'Родител Пробен', 'родител', '0888 200011', 1, ?)`)
+      .run(E.addDays(T, -400), String(Number(T.slice(0, 4)) - 15) + '-01-15', E.addDays(T, -300));
+    insR.run('Дете Бездатово', 'Ч-0012', 'дете до 14 г.', 'активен', E.addDays(T, -60), '0888 100012');
     for (let i = 1; i <= 40; i++) { const out = E.addDays(T, -(i * 4)); insL.run(1 + i % 10, 1 + (i * 7) % 55, out, E.addDays(out, 30), i % 5 ? E.addDays(out, 9) : null); }
   })();
   db.close();
@@ -166,6 +176,7 @@ test('Chromium: новите теми — контраст навсякъде, �
         }
         await pg.evaluate(() => {
           try { closeModal(); } catch (e) { /* няма отворен */ }
+          try { closeModal2(); } catch (e) { /* няма отворен втори слой (v2.4.96: „Смени категорията“ е в него) */ }
           document.querySelectorAll('#modalC button').forEach(b => /Отказ|Не/.test(b.textContent) && b.click());
           document.querySelectorAll('#toasts > *, #toastsTop > *').forEach(t => t.remove());
         });

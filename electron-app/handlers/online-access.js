@@ -56,7 +56,8 @@
 // (идемпотентни колони в main.js, без вдигане на user_version) и се нулират при
 // смяна на адреса на моста или ключа, при активиране и при деактивиране.
 const {
-  generatePin, hashPin, verifyActivation, buildSnapshot, sendSnapshot, snapshotHash, unchangedBody
+  generatePin, hashPin, verifyActivation, buildSnapshot, sendSnapshot, snapshotHash, unchangedBody,
+  insertReaderMessage
 } = require('../online-access');
 
 const PERIODIC_MS = 30 * 60 * 1000;   // редовно изпращане на половин час, само при активирано
@@ -73,9 +74,10 @@ const STARTUP_DELAY_MS = 8 * 1000;
    стария начин (пълна снимка, чист JSON) и features се забравят. */
 const LEGACY_FALLBACK_STATUSES = [400, 415, 422];
 /* Таваните на личното съобщение (v2.4.82) — същите като на моста (договорът,
-   раздел 1): заглавие до 120 знака, текст до 2000. */
-const MESSAGE_TITLE_MAX = 120;
-const MESSAGE_TEXT_MAX = 2000;
+   раздел 1): заглавие до 120 знака, текст до 2000. От v2.4.96 (Н7) живеят в
+   online-access.js (MESSAGE_TITLE_MAX/MESSAGE_TEXT_MAX) заедно с
+   insertReaderMessage — проверките са едни за картона на читателя и за
+   напомнянето, изпратено в приложението (handlers/notices.js). */
 /* Колко съобщения показва картонът (най-новите първи). Читател с повече —
    по-старите остават в базата, просто не се изчертават. */
 const MESSAGE_LIST_LIMIT = 200;
@@ -599,30 +601,17 @@ module.exports = function registerOnlineAccessHandlers(ipcMain, deps) {
      съобщението не влиза в снимката и той никога не би го видял, а
      библиотекарят би мислил, че е съобщил. В следата — кой читател, номерът и
      заглавието на съобщението; самият текст НЕ (той е в reader_messages и
-     отпада с читателя, а следата се пази години). */
+     отпада с читателя, а следата се пази години).
+     v2.4.96 (Н7): проверките и записът са изнесени в insertReaderMessage
+     (online-access.js) — същите се прилагат и за напомнянето, изпратено в
+     приложението от регистъра на напомнянията (handlers/notices.js). */
   ipcMain.handle('online:sendMessage', /** @param {unknown} e @param {IpcArg<'online:sendMessage'>} arg @returns {IpcReply<'online:sendMessage'>} */ (e, arg) => run(() => {
     requireActivated();
     const db = getDb();
     ensureMessagesTable(db);
-    const r = db.prepare('SELECT id, name, card_no, online_consent, online_pin_hash FROM readers WHERE id = ?').get(arg && arg.readerId);
-    if (!r) throw new Error('Читателят не е намерен.');
-    if (!r.online_consent || !r.online_pin_hash || !String(r.online_pin_hash).trim()) {
-      throw new Error('Читателят няма онлайн достъп (съгласие и ПИН) и няма да види съобщението. '
-        + 'Първо отбележете съгласието му за онлайн достъп и издайте ПИН.');
-    }
-    const clean = (v) => String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim();
-    const title = clean(arg.title);
-    const text = clean(arg.text);
-    if (!text) throw new Error('Напишете текста на съобщението.');
-    if (title.length > MESSAGE_TITLE_MAX) {
-      throw new Error('Заглавието е твърде дълго: ' + title.length + ' знака (най-много ' + MESSAGE_TITLE_MAX + ').');
-    }
-    if (text.length > MESSAGE_TEXT_MAX) {
-      throw new Error('Текстът е твърде дълъг: ' + text.length + ' знака (най-много ' + MESSAGE_TEXT_MAX + ').');
-    }
-    const at = new Date().toISOString();
-    const id = db.prepare('INSERT INTO reader_messages (reader_id, title, body, created_at) VALUES (?, ?, ?, ?)')
-      .run(r.id, title || null, text, at).lastInsertRowid;
+    const { id, reader: r, title } = insertReaderMessage(db, {
+      readerId: arg && arg.readerId, title: arg && arg.title, text: arg && arg.text
+    });
     logAudit('Съобщение до читател', r.name + ' (карта ' + (r.card_no || '') + '): съобщение № ' + id
       + (title ? ' „' + title + '“' : ' (без заглавие)'));
     scheduleSync();

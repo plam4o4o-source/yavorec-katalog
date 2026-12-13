@@ -34,6 +34,16 @@ function readerReregDue(r) {
   lim.setUTCDate(lim.getUTCDate() + 14);
   return d.toISOString().slice(0, 10) <= lim.toISOString().slice(0, 10);
 }
+/* Филтър „навършили 14 г.“ / „деца без дата на раждане“ (v2.4.96, Н2; идеята —
+   Koha 26.05, bug 41814). Категорията „дете до 14 г.“ дотук оставаше завинаги,
+   а таблото и списъкът не казваха, че детето отдавна е пораснало. Правилото
+   (коя дата на раждане е „навършил“, вкл. 29 февруари) е в обработчика —
+   readers:list, TURNED14_SQL в handlers/readers.js, дословно условието на
+   таблото; тук е само огледалото за масив от стар обработчик (полето `age14`,
+   което обработчикът слага на всеки ред). */
+let READERS_FILTER_AGE14 = '';
+let READERS_TURNED14 = 0;
+let READERS_CHILD_NOBIRTH = 0;
 const READER_CHILD_CAT = 'дете до 14 г.';
 function readerNoConsent(r) {
   if (!r.gdpr_consent) return 'чл. 47, ал. 2';
@@ -46,6 +56,7 @@ function readersFilterMatch(r) {
   if (READERS_FILTER_CONSENT === 'no' && !readerNoConsent(r)) return false;
   if (READERS_FILTER_CONSENT === 'yes' && readerNoConsent(r)) return false;
   if (READERS_FILTER_REREG === 'due' && !readerReregDue(r)) return false;
+  if (READERS_FILTER_AGE14 && r.age14 !== READERS_FILTER_AGE14) return false;
   return true;
 }
 function readersRowsHtml(shown) {
@@ -61,7 +72,13 @@ function readersRowsHtml(shown) {
          то по един читател. Етикетът казва и КОЕ съгласие липсва: по чл. 47,
          ал. 2 (самият ползвател) или на родител/настойник (дете до 14 г.) —
          двете се отбелязват от различни хора и с различни дати. */
-      ? ` <span class="badge warn" title="Заемане не се допуска, докато съгласието не бъде отбелязано в картона">без съгласие: ${esc(readerNoConsent(r))}</span>` : ''}</td>
+      ? ` <span class="badge warn" title="Заемане не се допуска, докато съгласието не бъде отбелязано в картона">без съгласие: ${esc(readerNoConsent(r))}</span>` : ''}${r.age14 === 'turned'
+      /* Н2 (v2.4.96): детето вече е навършило 14 г. — смяната е в картона. */
+      ? ` <span class="badge w" title="Категорията е „${esc(READER_CHILD_CAT)}“, а по датата на раждане читателят вече е навършил 14 г. Отворете „Редакция“ → „Смени категорията“.">навършил 14 г.</span>`
+      /* Децата без дата на раждане НЕ получават етикет на всеки ред: в библиотека,
+         която никога не е вписвала дата на раждане, това биха били всички деца.
+         Броят им стои над списъка, а филтърът „деца без дата на раждане“ ги дава. */
+      : ''}</td>
       <td class="num">${esc(r.phone || '')}</td><td class="num">${esc(r.card_no || '')}</td>
       <td>${esc(r.category || '')}</td><td><span class="badge ${r.status === 'активен' ? 'ok' : 'warn'}">${esc(r.status || '')}</span></td>
       <td class="num">${r.open_loans == null ? '' : `<span class="loansCnt ${r.overdue_loans ? 'warn' : ''}" title="${r.overdue_loans
@@ -110,17 +127,22 @@ async function readersFetch(offset, limit) {
   const res = await call(window.api.readers.list(READERS_QUERY, null,
     { offset, limit: Math.min(limit || READERS_PAGE_SIZE, 2000), cat: READERS_FILTER_CAT || '',
       status: READERS_FILTER_STATUS || '', consent: /** @type {'' | 'no' | 'yes'} */ (READERS_FILTER_CONSENT || ''),
-      rereg: /** @type {'' | 'due'} */ (READERS_FILTER_REREG || '') }));
+      rereg: /** @type {'' | 'due'} */ (READERS_FILTER_REREG || ''),
+      age14: /** @type {'' | 'turned' | 'nobirth'} */ (READERS_FILTER_AGE14 || '') }));
   if (!res) return null;
   if (Array.isArray(res)) {
     READERS_WINDOWED = false;
     READERS_NO_CONSENT = res.filter(readerNoConsent).length;
     READERS_REREG_DUE = res.filter(readerReregDue).length;
+    READERS_TURNED14 = res.filter(r => r.age14 === 'turned').length;
+    READERS_CHILD_NOBIRTH = res.filter(r => r.age14 === 'nobirth').length;
     return { all: res };
   }
   READERS_WINDOWED = true; READERS_TOTAL = res.total || 0;
   READERS_NO_CONSENT = Number(res.noConsent) || 0;
   READERS_REREG_DUE = Number(res.reregDue) || 0;
+  READERS_TURNED14 = Number(res.turned14) || 0;
+  READERS_CHILD_NOBIRTH = Number(res.childNoBirth) || 0;
   return res;
 }
 let READERS_MORE_PENDING = false;
@@ -168,6 +190,14 @@ function readersReregFilter(v) {
   return renderReaders();
 }
 window.readersReregFilter = readersReregFilter;
+/* Н2 (v2.4.96): като филтъра по пререгистрация — бележката над списъка зависи
+   от него, затова се пречертава целият раздел. */
+function readersAge14Filter(v) {
+  READERS_FILTER_AGE14 = v || '';
+  READERS_RENDER_LIMIT = READERS_PAGE_SIZE;
+  return renderReaders();
+}
+window.readersAge14Filter = readersAge14Filter;
 function renderReadersBody(append) {
   const readers = READERS_WINDOWED ? (window._READERS_LIST || []) : (window._READERS_LIST || []).filter(readersFilterMatch);
   /* total — за тавана на общия брой изчертани редове (RENDER_MAX_ROWS в core.js,
@@ -239,6 +269,11 @@ async function renderReaders() {
         <option value="">— пререгистрация: всички —</option>
         <option value="due" ${READERS_FILTER_REREG === 'due' ? 'selected' : ''}>дължима пререгистрация (до 14 дни)</option>
       </select>
+      <select id="rAge14Filter" onchange="readersAge14Filter(this.value)" aria-label="Филтър по възраст — деца, навършили 14 г." title="Филтър по възраст — деца, навършили 14 г. (както „Навършили 14 г.“ на таблото)">
+        <option value="">— възраст: всички —</option>
+        <option value="turned" ${READERS_FILTER_AGE14 === 'turned' ? 'selected' : ''}>навършили 14 г. (в категория „дете до 14 г.“)</option>
+        <option value="nobirth" ${READERS_FILTER_AGE14 === 'nobirth' ? 'selected' : ''}>деца без дата на раждане</option>
+      </select>
       <button class="btn" onclick="exportReadersCsv()">Извеждане в CSV</button>
     </div>
     ${/* ЗАВАРЕНИТЕ БЕЗ СЪГЛАСИЕ СЕ КАЗВАТ НАВЕДНЪЖ (v2.4.65). В проба със
@@ -261,6 +296,27 @@ async function renderReaders() {
       или пререгистрация, изтекла или изтичаща до 14 дни (${READERS_REREG_DUE} общо; същото число като на таблото).
       Пререгистрацията се вписва в картона, в полето „Пререгистрация“.
       <button class="btn sm" style="margin-left:8px" onclick="readersReregFilter('')">Покажи всички</button>
+    </div>` : ''}
+    ${/* Н2 (v2.4.96): децата, навършили 14 г., се казват наведнъж, с изхода —
+          картона и „Смени категорията“; категорията НЕ се сменя сама, защото
+          смяната носи решения за съгласието и онлайн достъпа. Децата без дата на
+          раждане се казват отделно: за тях не може да се знае. */''}
+    ${READERS_FILTER_AGE14 === 'turned' ? `<div class="note w">
+      Показани са само читателите в категория „${esc(READER_CHILD_CAT)}“, които по датата на раждане вече са навършили
+      14 г. (${READERS_TURNED14} общо; същото число като на таблото). Отворете картона („Редакция“) и натиснете
+      „Смени категорията“ — от 14 г. съгласието за личните данни и за онлайн достъпа се дава от самия читател.
+      <button class="btn sm" style="margin-left:8px" onclick="readersAge14Filter('')">Покажи всички</button>
+    </div>` : READERS_FILTER_AGE14 === 'nobirth' ? `<div class="note w">
+      Показани са само децата без дата на раждане (${READERS_CHILD_NOBIRTH} общо) — за тях не може да се провери дали са
+      навършили 14 г. Впишете датата на раждане в картона („Редакция“).
+      <button class="btn sm" style="margin-left:8px" onclick="readersAge14Filter('')">Покажи всички</button>
+    </div>` : (READERS_TURNED14 || READERS_CHILD_NOBIRTH) ? `<div class="note">
+      ${READERS_TURNED14 ? `<b>${READERS_TURNED14}</b> ${READERS_TURNED14 === 1 ? 'читател' : 'читатели'} в категория
+        „${esc(READER_CHILD_CAT)}“ вече ${READERS_TURNED14 === 1 ? 'е навършил' : 'са навършили'} 14 г. — категорията не се
+        сменя сама. <button class="btn sm" style="margin-left:4px" onclick="readersAge14Filter('turned')">Покажи навършилите</button>` : ''}
+      ${READERS_CHILD_NOBIRTH ? `${READERS_TURNED14 ? '<br>' : ''}${READERS_CHILD_NOBIRTH === 1 ? '1 дете' : READERS_CHILD_NOBIRTH + ' деца'}
+        без дата на раждане — не може да се провери.
+        <button class="btn sm" style="margin-left:4px" onclick="readersAge14Filter('nobirth')">Покажи ги</button>` : ''}
     </div>` : ''}
     ${READERS_FILTER_CONSENT === 'no' ? `<div class="note w">
       Показани са само читателите без отбелязано съгласие (${READERS_NO_CONSENT} общо).
@@ -311,6 +367,18 @@ async function readerForm(id) {
   // запис с ЕГН, докато не отключите защитата).
   const pdpLocked = !!(id && pdp && pdp.configured && !pdp.unlocked);
   modal(id ? 'Читател ' + (v.card_no || '') : 'Записване на читател', `
+    ${/* ДЕТЕ, НАВЪРШИЛО 14 Г. (v2.4.96, Н2; Koha 26.05 bug 41814, 26.11 bug 42112).
+          Картонът казва какво е станало и предлага смяната — с отделен прозорец,
+          който назовава всяко последствие, и с изрично потвърждение. Правилото
+          (кой е „навършил“) идва от обработчика (`age14` в readers:get). */''}
+    ${id && v.age14 === 'turned' ? `<div class="note w" id="age14Note" style="margin-top:0">
+      <b>Навършил(а) 14 г.</b> на ${bg(v.turned14On || '')}, а категорията е „${esc(READER_CHILD_CAT)}“. От 14 години
+      съгласието за обработване на личните данни и за онлайн достъпа се дава от самия читател, а не от родителя.
+      Категорията не се сменя сама.
+      <button type="button" class="btn sm" style="margin-left:8px" onclick="readerAge14Dialog(${id})">Смени категорията</button>
+    </div>` : id && v.age14 === 'nobirth' ? `<div class="note" id="age14Note" style="margin-top:0">
+      Категория „${esc(READER_CHILD_CAT)}“ без дата на раждане — не може да се провери дали читателят е навършил 14 г.
+      Впишете датата на раждане по-долу.</div>` : ''}
     <form id="readerF" onsubmit="return false">
     <fieldset><legend>Лични данни — чл. 42, ал. 3</legend>
       ${fld('Име и фамилия', 'name', { val: v.name || '', req: 1 })}
@@ -578,6 +646,136 @@ function toggleGuarantorFields(category) {
   if (fs) fs.style.display = GUARANTOR_CATS.includes(category) ? '' : 'none';
 }
 window.toggleGuarantorFields = toggleGuarantorFields;
+
+/* ---------------- „Смени категорията“ — дете, навършило 14 г. (v2.4.96, Н2) ----------------
+   (а) Досега смяната ставаше само с падащото меню „Категория“ и „Запиши“ — без
+       дума за последствията: съгласието по чл. 47, ал. 2 и за онлайн достъпа
+       остава подписано от родителя, писмата по чл. 43 тръгват към детето,
+       правилата за обслужване стават други.
+   (б) Всяко от тези неща е решение на библиотекарката (ЗЗЛД/ОРЗД — от 14 г.
+       съгласието е на самия човек), а не нещо, което да открие на гишето.
+   (в) Прозорецът (втори слой — картонът остава отдолу) показва всичко, което
+       обработчикът ще направи (readers:ageCheck), и иска изричен избор там,
+       където има избор: новата категория, онлайн достъпът (остава/отменя се),
+       гарантът. Правилото е в обработчика (readers:changeCategory) — той
+       проверява всичко наново; тук само се казва по-рано. Идеята — Koha 26.11,
+       bug 42112: смяната на категория казва какво става с известията. */
+/** @type {ReaderAge14Info | null} */
+let READER_AGE14_INFO = null;
+async function readerAge14Dialog(id) {
+  /* Незаписаните промени в картона биха се изгубили: след смяната картонът се
+     отваря наново (отпечатъкът му за „променен междувременно“ вече е друг). */
+  const f = $('#readerF');
+  const dirty = f && f.dataset.snapshot && f.dataset.snapshot !== JSON.stringify(formData('#readerF'));
+  if (dirty && !await askConfirm('Има незаписани промени в картона на читателя. Смяната на категорията ще отвори картона наново '
+    + 'и те ще се изгубят. Да ги изоставя ли?', { kind: 'warn', title: 'Незаписани промени', okLabel: 'Изостави промените' })) return;
+  const info = await call(window.api.readers.ageCheck(id));
+  if (!info) return;
+  if (info.age14 !== 'turned') {
+    toast(info.age14 === 'nobirth'
+      ? 'В картона няма дата на раждане — не може да се провери дали читателят е навършил 14 г. Впишете я и запишете картона.'
+      : info.age14 === 'under' ? 'Читателят навършва 14 г. на ' + bg(info.turned14On || '') + ' — дотогава категорията остава.'
+        : 'Читателят не е в категория „' + READER_CHILD_CAT + '“.', 'err');
+    return;
+  }
+  READER_AGE14_INFO = info;
+  const gdprDate = info.gdpr_consent_date ? ' от <b>' + bg(info.gdpr_consent_date) + '</b>' : '';
+  modal2('Навършил 14 години — смяна на категорията', `
+    <div class="note" style="margin-top:0"><b>${esc(info.name)}</b>${info.card_no ? ' (карта ' + esc(info.card_no) + ')' : ''} е роден(а) на
+      <b>${bg(info.birth_date || '')}</b> и е навършил(а) 14 години на <b>${bg(info.turned14On || '')}</b>.
+      Категорията „${esc(READER_CHILD_CAT)}“ вече не му съответства. Нищо не се сменя само — изберете новата категория и потвърдете.</div>
+    <div class="field"><label for="a14Cat">Нова категория <b class="req" aria-hidden="true">*</b></label>
+      <select id="a14Cat" onchange="readerAge14Rule()">
+        <option value="">— изберете —</option>
+        ${info.options.map(o => `<option value="${esc(o.category)}">${esc(o.category)}</option>`).join('')}
+      </select></div>
+    <div id="a14Rule" class="hint" aria-live="polite">Сегашните правила за обслужване са тези на „${esc(READER_CHILD_CAT)}“; след избора тук
+      ще пише какво се сменя.</div>
+    <fieldset><legend>Съгласие за обработване на личните данни (ЗЗЛД, ОРЗД)</legend>
+      <div class="hint" style="margin-bottom:6px">От 14 години съгласието по чл. 47, ал. 2 и за обработване на личните данни —
+        както и за онлайн достъпа — се дава <b>от самия читател</b>, а не от родителя/настойника.</div>
+      ${info.gdpr_consent ? `<div class="hint" style="margin-bottom:6px">Съгласието в картона${gdprDate} е дадено, докато читателят е бил
+          под 14 г. — тоест от родителя. Помолете читателя да се подпише сам на картона.</div>`
+        : `<div class="note d" style="margin:0 0 6px">В картона <b>няма</b> отбелязано съгласие по чл. 47, ал. 2 — след смяната
+          гишето ще откаже заемане, докато то не бъде отбелязано. Ако читателят се подпише сега, отбележете го тук.</div>`}
+      <label class="chk"><input type="checkbox" id="a14Gdpr"><span>Читателят се подписа сам на картона — отбележи съгласието по
+        чл. 47, ал. 2 като дадено от него</span></label>
+      <div class="field"><label for="a14GdprDate">Дата на подписа <span class="fh">празно = днес</span></label>
+        <input id="a14GdprDate" type="date"></div>
+    </fieldset>
+    ${info.online_consent ? `<fieldset><legend>Онлайн достъп (мобилно приложение)</legend>
+      <div class="hint" style="margin-bottom:6px">Читателят има онлайн достъп по съгласие${info.online_consent_date
+        ? ' от <b>' + bg(info.online_consent_date) + '</b>' : ''}, дадено от родителя. Изберете изрично какво става с него —
+        програмата не го отменя и не го оставя сама.</div>
+      <label class="chk"><input type="radio" name="a14Online" value="keep"><span>Остава — читателят потвърждава, че иска да ползва приложението</span></label>
+      <label class="chk"><input type="radio" name="a14Online" value="revoke"><span>Отмени онлайн достъпа — читателят ще даде съгласие сам, когато пожелае</span></label>
+    </fieldset>` : ''}
+    ${info.guarantor ? `<fieldset><legend>Родител / настойник (гарант)</legend>
+      <div class="hint" style="margin-bottom:6px">${esc(info.guarantor.name)}${info.guarantor.relation ? ' (' + esc(info.guarantor.relation) + ')' : ''}${
+        info.guarantor.phone ? ', тел. ' + esc(info.guarantor.phone) : ''} остава в картона като информация, освен ако го махнете.</div>
+      <label class="chk"><input type="checkbox" id="a14ClearG"><span>Махни родителя/настойника от картона</span></label>
+    </fieldset>` : ''}
+    <div class="hint" style="margin-top:8px"><b>Какво още се променя:</b>${info.effects.map(x => '<br>· ' + esc(x)).join('')}</div>`,
+    `<button class="btn" onclick="closeModal2()">Отказ</button>
+     <button class="btn pri" onclick="readerAge14Apply(${id})">Смени категорията</button>`);
+}
+window.readerAge14Dialog = readerAge14Dialog;
+/* Правилата за обслужване за избраната категория — изчислени от обработчика. */
+function readerAge14Rule() {
+  const box = $('#a14Rule');
+  const sel = /** @type {HTMLSelectElement|null} */ ($('#a14Cat'));
+  const info = READER_AGE14_INFO;
+  if (!box || !sel || !info) return;
+  const o = info.options.find(x => x.category === sel.value);
+  if (!o) { box.textContent = 'Изберете новата категория.'; return; }
+  box.innerHTML = (o.changes.length
+    ? 'Правилата за обслужване се сменят: ' + o.changes.map(esc).join('; ') + '. Вече заетите документи пазят срока си; новите заемания и продълженията — по новите правила.'
+    : 'Правилата за обслужване остават същите.')
+    + (o.overLimit ? `<div class="note w" style="margin:6px 0 0">Читателят държи ${info.openLoans} документа — повече, отколкото
+      позволява „${esc(o.category)}“ (${o.rule.max_books}). Нови заемания няма да се допускат, докато не върне част от тях.</div>` : '');
+}
+window.readerAge14Rule = readerAge14Rule;
+async function readerAge14Apply(id) {
+  const info = READER_AGE14_INFO;
+  if (!info || info.id !== id) return;
+  const sel = /** @type {HTMLSelectElement|null} */ ($('#a14Cat'));
+  const category = sel ? sel.value : '';
+  if (!category) return toast('Изберете новата категория.', 'err');
+  const onlineEl = /** @type {HTMLInputElement|null} */ (document.querySelector('#modal2 input[name=a14Online]:checked'));
+  const online = onlineEl ? /** @type {'keep' | 'revoke'} */ (onlineEl.value) : null;
+  if (info.online_consent && !online) {
+    return toast('Изберете дали онлайн достъпът остава или се отменя — съгласието за него е дадено от родителя.', 'err');
+  }
+  const gdprEl = /** @type {HTMLInputElement|null} */ ($('#a14Gdpr'));
+  const gdprNow = !!(gdprEl && gdprEl.checked);
+  const dateEl = /** @type {HTMLInputElement|null} */ ($('#a14GdprDate'));
+  const clearEl = /** @type {HTMLInputElement|null} */ ($('#a14ClearG'));
+  const clearGuarantor = !!(clearEl && clearEl.checked);
+  /* Изричното потвърждение — с всичко, което ще се случи, в едно изречение. */
+  const parts = ['Категорията на ' + info.name + ' ще стане „' + category + '“.'];
+  if (gdprNow) parts.push('Съгласието по чл. 47, ал. 2 ще бъде отбелязано като дадено от самия читател.');
+  else if (!info.gdpr_consent) parts.push('Съгласие по чл. 47, ал. 2 няма — гишето ще откаже заемане, докато не бъде отбелязано.');
+  if (online) parts.push(online === 'revoke' ? 'Онлайн достъпът ще бъде отменен.' : 'Онлайн достъпът остава.');
+  if (clearGuarantor) parts.push('Родителят/настойникът ще бъде махнат от картона.');
+  if (!await askConfirm(parts.join(' '), { kind: 'warn', title: 'Смяна на категорията', okLabel: 'Смени категорията' })) return;
+  const res = await window.api.readers.changeCategory({ id, _rev: info._rev, category, confirm: true,
+    gdprConsentNow: gdprNow, gdprConsentDate: dateEl ? dateEl.value : '', online, clearGuarantor });
+  if (!res.ok) return toast(res.error, 'err');
+  closeModal2();
+  READER_AGE14_INFO = null;
+  /* Списъкът (ако е отворен) и картонът се пречертават наново — отпечатъкът на
+     картона вече е друг; после се казва всичко, което се е променило. */
+  if (VIEW === 'readers') await renderReaders();
+  else if (VIEW === 'dash' && RENDERERS[VIEW]) await RENDERERS[VIEW]();
+  if ($('#readerF')) await readerForm(id);
+  modal2('Категорията е сменена', `
+    ${res.data.borrowBlocked ? `<div class="note d" style="margin-top:0">Заемането е спряно, докато съгласието по чл. 47, ал. 2 не бъде
+      отбелязано в картона.</div>` : ''}
+    <div class="statRows">${res.data.messages.map(m => `<div><span>${esc(m)}</span></div>`).join('')}</div>
+    <div class="hint" style="margin-top:8px">Всичко това е вписано в одитната следа.</div>`,
+    `<button class="btn pri" onclick="closeModal2()">Затвори</button>`);
+}
+window.readerAge14Apply = readerAge14Apply;
 async function clearSuspension(id) {
   if (!id) return;
   if (!await askConfirm('Снемане на наказанието „преустановено заемане“ за този читател?', { kind: 'ask', okLabel: 'Снеми' })) return;

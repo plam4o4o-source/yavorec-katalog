@@ -13,7 +13,65 @@ const FUND = require('../db/fund-sql');
 // Зависи от value/dnevnikSumRow (стабилни function declarations в main.js,
 // hoisted — dnevnikSumRow е от все още неизвадения домейн "Дневник на
 // библиотеката") и getDb/run/yearOf.
-const { ANON_READER_NAME } = require('../security-utils');
+const { ANON_READER_NAME, isValidIsoDate } = require('../security-utils');
+/* Касовият отчет (v2.4.96, Н5) разнася плащанията по видове по ЕДНОТО правило
+   на сметката (allocateAccountLines в handlers/account.js) и чете белега за
+   служителя в следата на анулираното плащане оттам. */
+const { allocateAccountLines, ANNUL_ACCEPTED_BY, LOST_CHARGE_TYPE, LATE_FEE_CHARGE_TYPE } = require('./account');
+const { localDate } = require('../local-date');
+
+/* ВИДОВЕТЕ В КАСОВИЯ ОТЧЕТ — ЗА КАКВО СА ПЛАТЕНИ ПАРИТЕ (v2.4.96, Н5).
+   Редът е фиксиран и всички видове се показват, и с нула: касиерът сверява
+   лист с лист, а ред, който „изчезва“ в ден без забави, се търси. „Аванс“ е
+   платеното, което към днес не покрива нито едно задължение (надплатено). */
+const CASH_TYPES = [
+  [LATE_FEE_CHARGE_TYPE, 'забава (просрочие)'],
+  [LOST_CHARGE_TYPE, 'обезщетение за изгубен документ'],
+  ['обезщетение', 'обезщетение (повреда и др.)'],
+  ['годишна такса', 'годишна такса'],
+  ['друго', 'друго'],
+  ['аванс', 'аванс (надплатено — още не покрива задължение)']
+];
+/* Заварен ред без служител (отпреди v2.4.96) или ред, записан при празна
+   лента „Служител“ — базата не знае кой е приел парите и отчетът го казва. */
+const CASH_UNKNOWN_EMPLOYEE = 'неизвестен служител (записано преди v2.4.96 или без избран служител)';
+
+/* АНУЛИРАНОТО ПЛАЩАНЕ — ОТ ОДИТНАТА СЛЕДА (v2.4.96, Н5).
+   Анулираното плащане е ИЗТРИТО от account_lines (виж account:deleteLine —
+   сторниращ ред нарочно няма), тоест единствената му следа е редът „Изтрит ред
+   от сметката“ в audit_log, във вида:
+     „Иван Петров — 2026-12-10, плащане 1.25 € (бележка); анулирана квитанция
+      № 42; причина: сгрешена сума[; прието от: Мария]“
+   От v2.4.71 причината и номерът са задължителни; по-старо изтриване на
+   плащане няма нито едно от двете — и се показва с „(без причина — изтрито
+   преди v2.4.71)“, вместо да изчезне. Името може да е обезличено по ОРЗД
+   („[анонимизиран читател] — …“) — тогава то се показва така. Връща null за
+   изтрит ред, който не е плащане (начисление, забава). */
+function parseAnnulledPayment(detail) {
+  const s = String(detail || '');
+  const dash = s.indexOf(' — ');
+  if (dash < 0) return null;
+  const rest = s.slice(dash + 3);
+  const m = /^(\d{4}-\d{2}-\d{2}), плащане (\d+(?:\.\d+)?) €/.exec(rest);
+  if (!m) return null;
+  const RECEIPT = '; анулирана квитанция № ';
+  const REASON = '; причина: ';
+  let receipt = null, reason = null, acceptedBy = null;
+  const ri = rest.lastIndexOf(RECEIPT);
+  if (ri >= 0) {
+    const after = rest.slice(ri + RECEIPT.length);
+    const n = /^\d+/.exec(after);
+    receipt = n ? Number(n[0]) : null;
+    const pi = after.indexOf(REASON);
+    if (pi >= 0) {
+      let tail = after.slice(pi + REASON.length);
+      const ai = tail.lastIndexOf(ANNUL_ACCEPTED_BY);
+      if (ai >= 0) { acceptedBy = tail.slice(ai + ANNUL_ACCEPTED_BY.length).trim() || null; tail = tail.slice(0, ai); }
+      reason = tail.trim() || null;
+    }
+  }
+  return { reader: s.slice(0, dash), date: m[1], amount: Number(m[2]), receipt, reason, acceptedBy };
+}
 
 /* „РЕГИСТРИРАНИ ЧИТАТЕЛИ ПРЕЗ ГОДИНАТА“ — ОТ ИСТОРИЯТА НА ЗАПИСВАНИЯТА (v2.4.71, находка Д3).
    ===========================================================================
@@ -435,12 +493,32 @@ module.exports = function registerStatsHandlers(ipcMain, deps) {
     { id: 'mzs_annual', title: 'Междубиблиотечно заемане (МЗС) — обобщение', needsYear: true,
       hint: 'Брой заявки по посока и състояние през годината.' },
     { id: 'fees_income', title: 'Приходи от такси и обезщетения', needsYear: true,
-      hint: 'Начислено и събрано по вид (годишна такса, обезщетения) от читателската сметка през годината.' }
+      hint: 'Начислено и събрано по вид (годишна такса, обезщетения) от читателската сметка през годината.' },
+    /* КАСОВ ОТЧЕТ ЗА ПЕРИОД (v2.4.96, Н5; идеята — Koha 26.11, cash-up, bugs
+       33501 и 40445).
+       (а) ДОТУК единствената справка за пари беше „Приходи от такси и
+           обезщетения“ — за ЦЯЛА година и само с общата сума на плащанията.
+           Колко пари са приети ДНЕС, от кого и за какво, програмата не
+           казваше: вечер библиотекарката събираше квитанциите на ръка.
+       (б) Касата се сверява всеки ден (или при предаване на парите на
+           счетоводството на читалището): прието по документи срещу преброено,
+           по служител — кой е приел, за това се и подписва, — и по вид, защото
+           годишните такси и обезщетенията по чл. 43 се осчетоводяват различно.
+           Анулираната квитанция е изтрита от сметката, но е била у читателя —
+           без нея в отчета разликата в касата е необяснима.
+       (в) Отчетът е за ПЕРИОД от–до (по подразбиране днес) — първата справка
+           с период, затова описанието носи `needsPeriod` вместо `needsYear`;
+           шестте годишни справки не се пипат. Подробно — при reports:run. */
+    { id: 'cash_report', title: 'Касов отчет за период', needsYear: false, needsPeriod: true,
+      hint: 'Приетите плащания за деня или периода — по служител и по вид (за какво са платени парите), анулираните '
+        + 'квитанции отделно, с място за преброеното в касата и подписи. Видът се определя по правилото на сметката: '
+        + 'плащането покрива най-старото задължение на читателя първо; надплатеното е аванс.' }
   ];
   ipcMain.handle('reports:list', /** @returns {IpcReply<'reports:list'>} */ () => run(() => REPORTS_CATALOG));
-  ipcMain.handle('reports:run', /** @param {unknown} e @param {IpcArg<'reports:run'>} arg @returns {IpcReply<'reports:run'>} */ (e, { id, year }) =>
+  ipcMain.handle('reports:run', /** @param {unknown} e @param {IpcArg<'reports:run'>} arg @returns {IpcReply<'reports:run'>} */ (e, { id, year, from, to }) =>
     run(() => {
       const db = getDb();
+      if (id === 'cash_report') return cashReport(db, from, to);
       const y = String(year || yearOf());
       if (id === 'annual_ab') {
         const rows = db.prepare('SELECT * FROM dnevnik_days WHERE date BETWEEN ? AND ?').all(`${y}-01-01`, `${y}-12-31`);
@@ -639,5 +717,111 @@ module.exports = function registerStatsHandlers(ipcMain, deps) {
       throw new Error('Непозната справка.');
     })
   );
+
+  /* КАСОВИЯТ ОТЧЕТ ЗА ПЕРИОД (v2.4.96, Н5) — виж бележката в REPORTS_CATALOG.
+     ПЕРИОДЪТ е по ДАТАТА НА ПЛАЩАНЕТО (account_lines.date) — същата дата, по
+     която „Приходи от такси“ брои годината и квитанцията носи; сборът на отчета
+     е точно сборът на плащанията в account_lines с дата в периода. Часът „на
+     записа“ е местното време на created_at (базата го пази в UTC).
+     ПО ВИД — по ЕДНОТО правило на сметката (allocateAccountLines в
+     handlers/account.js; chargeCoverage и актът по чл. 30, т. 5 ползват
+     същото): плащането покрива най-старото задължение на читателя първо,
+     надплатеното е аванс, докато ново начисление не го „изяде“. Затова се
+     четат ВСИЧКИ редове на читателите с плащане в периода — и по-ранните
+     (задължението може да е отпреди), и по-късните (авансът може да е покрил
+     начисление след периода).
+     ВСИЧКО В ЦЕЛИ СТОТИНКИ: сборът по видове = сборът по служители = общото,
+     до стотинка, по построение — всяко плащане е разнесено докрай (видове +
+     аванс). Ако някога не е така, отчетът НЕ се връща: подписан касов лист със
+     сборове, които не се събират, е по-лош от липсващ.
+     АНУЛИРАНИТЕ — от одитната следа (виж parseAnnulledPayment) по местната
+     дата на анулирането: това е денят, в който парите са излезли от касата. */
+  /** @param {any} db @param {unknown} fromArg @param {unknown} toArg
+      @returns {Extract<ReportResult, { id: 'cash_report' }>} */
+  function cashReport(db, fromArg, toArg) {
+    const today = typeof deps.today === 'function' ? String(deps.today()) : localDate();
+    const from = fromArg == null || fromArg === '' ? today : String(fromArg);
+    const to = toArg == null || toArg === '' ? from : String(toArg);
+    for (const [d, what] of [[from, 'Началната'], [to, 'Крайната']]) {
+      if (!isValidIsoDate(d)) throw new Error(what + ' дата (' + d + ') е невалидна — очаква се ГГГГ-ММ-ДД. Отчетът не е изготвен.');
+    }
+    if (from > to) throw new Error('Началната дата (' + from + ') е след крайната (' + to + ') — разменете ги. Отчетът не е изготвен.');
+    const payments = db.prepare(`
+      SELECT a.id, a.reader_id, a.date, a.amount, a.note, a.employee,
+             strftime('%Y-%m-%d', a.created_at, 'localtime') AS cdate,
+             strftime('%H:%M', a.created_at, 'localtime') AS ctime,
+             r.name AS reader, r.card_no
+      FROM account_lines a LEFT JOIN readers r ON r.id = a.reader_id
+      WHERE a.kind = 'плащане' AND a.date BETWEEN ? AND ?
+      ORDER BY a.date, a.created_at, a.id
+    `).all(from, to);
+    const alloc = allocateAccountLines(db.prepare(`
+      SELECT id, reader_id, date, kind, type, amount FROM account_lines
+      WHERE reader_id IN (SELECT DISTINCT reader_id FROM account_lines WHERE kind = 'плащане' AND date BETWEEN ? AND ?)
+    `).all(from, to));
+    const known = new Set(CASH_TYPES.map(([k]) => k));
+    const typeCents = new Map(CASH_TYPES.map(([k]) => [k, 0]));
+    const empCents = new Map(); // служител (или '' за неизвестен) → { count, cents }
+    let totalCents = 0, unknownCount = 0;
+    const rows = payments.map(p => {
+      const a = alloc.payments.get(p.id) || { cents: Math.round(Math.abs(Number(p.amount) || 0) * 100), byType: new Map(), advance: 0 };
+      totalCents += a.cents;
+      const paid = new Map(); // вид → стотинки от ТОВА плащане
+      for (const [t, c] of a.byType) {
+        const k = known.has(t) ? t : 'друго'; // вид извън набора (стара база) — „друго“, не изчезва
+        paid.set(k, (paid.get(k) || 0) + c);
+      }
+      if (a.advance > 0) paid.set('аванс', a.advance);
+      for (const [k, c] of paid) typeCents.set(k, (typeCents.get(k) || 0) + c);
+      const emp = p.employee ? String(p.employee) : '';
+      if (!emp) unknownCount++;
+      const e = empCents.get(emp) || { count: 0, cents: 0 };
+      e.count++; e.cents += a.cents;
+      empCents.set(emp, e);
+      return {
+        id: p.id, date: p.date, time: p.ctime || null,
+        // Записано в друг ден (с минала дата) — часът е от онзи ден; екранът го казва.
+        enteredOn: p.cdate && p.cdate !== p.date ? p.cdate : null,
+        reader: p.reader || ('читател № ' + p.reader_id), card_no: p.card_no || null,
+        amount: a.cents / 100, employee: emp || null, note: p.note || null,
+        // за какво са платени ТЕЗИ пари — за реда в списъка
+        types: CASH_TYPES.filter(([k]) => (paid.get(k) || 0) > 0).map(([k]) => k)
+      };
+    });
+    const byType = CASH_TYPES.map(([type, label]) => ({ type, label, sum: (typeCents.get(type) || 0) / 100 }));
+    const byEmployee = [...empCents.entries()]
+      .sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'bg')))
+      .map(([emp, v]) => ({ employee: emp || null, label: emp || CASH_UNKNOWN_EMPLOYEE, count: v.count, sum: v.cents / 100 }));
+    const typeTotal = [...typeCents.values()].reduce((s, c) => s + c, 0);
+    const empTotal = [...empCents.values()].reduce((s, v) => s + v.cents, 0);
+    if (typeTotal !== totalCents || empTotal !== totalCents) {
+      throw new Error('Касовият отчет не се събира (общо ' + (totalCents / 100).toFixed(2) + ' €, по видове '
+        + (typeTotal / 100).toFixed(2) + ' €, по служители ' + (empTotal / 100).toFixed(2) + ' €) — съобщете на поддръжката. '
+        + 'Отчетът не е изготвен, за да не се подпише лист с грешни сборове.');
+    }
+    /* Предварителният филтър по ts (UTC) с ден резерв от двете страни ползва
+       индекса; точната граница е местната дата на анулирането. */
+    const annulled = [];
+    for (const a of db.prepare(`
+      SELECT id, user, detail,
+             strftime('%Y-%m-%d', ts, 'localtime') AS d, strftime('%H:%M', ts, 'localtime') AS t
+      FROM audit_log
+      WHERE action = 'Изтрит ред от сметката' AND ts >= date(?, '-1 day') AND ts < date(?, '+2 day')
+      ORDER BY ts, id
+    `).all(from, to)) {
+      if (a.d < from || a.d > to) continue;
+      const p = parseAnnulledPayment(a.detail);
+      if (!p) continue;
+      annulled.push(Object.assign(p, { annulledOn: a.d, time: a.t, annulledBy: a.user || null }));
+    }
+    const annulledCents = annulled.reduce((s, a) => s + Math.round(a.amount * 100), 0);
+    return {
+      id: 'cash_report', year: from.slice(0, 4), from, to,
+      payments: rows, count: rows.length, total: totalCents / 100,
+      byEmployee, byType, unknownCount, unknownLabel: CASH_UNKNOWN_EMPLOYEE,
+      annulled, annulledCount: annulled.length, annulledTotal: annulledCents / 100
+    };
+  }
 };
 module.exports.readersRegisteredIn = readersRegisteredIn;
+module.exports.parseAnnulledPayment = parseAnnulledPayment;
