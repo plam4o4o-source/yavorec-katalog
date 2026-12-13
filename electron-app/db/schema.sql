@@ -371,8 +371,18 @@ CREATE TABLE IF NOT EXISTS notice_log (
   ts          TEXT DEFAULT (datetime('now')),
   reader_id   INTEGER NOT NULL,
   level       INTEGER DEFAULT 1,        -- 1, 2 или 3 (степен на напомнянето)
-  channel     TEXT,                     -- имейл | печат | копиране | SMS
-  loans_count INTEGER DEFAULT 0
+  channel     TEXT,                     -- имейл | печат | копиране | SMS | приложение (от v2.4.96)
+  loans_count INTEGER DEFAULT 0,
+  /* РЕГИСТЪР НА НАПОМНЯНИЯТА (v2.4.96, Н7). Дотук редът казваше само „кога,
+     на кого, коя степен, по какъв канал“ — не и какво пише в писмото. Писмото по
+     чл. 43 се сглобява от текущите просрочени заемания и сумата към днес, тоест
+     след седмица същото писмо вече не може да се сглоби наново. Затова се пази
+     ТЕКСТЪТ, както е отпечатан/изпратен (body), и кой служител го е направил
+     (employee). Текстът носи името на читателя — заличаването по ОРЗД и
+     анонимизирането трият или обезличават реда заедно с него. Заварените редове
+     остават без текст: какво е пишело в тях, базата не знае. */
+  body        TEXT,
+  employee    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notice_reader ON notice_log(reader_id, ts);
 
@@ -457,7 +467,12 @@ CREATE TABLE IF NOT EXISTS account_lines (
                                --  наборът се пази от тригер, виж db/enum-triggers.js)
   amount      REAL NOT NULL,
   note        TEXT,
-  created_at  TEXT DEFAULT (datetime('now'))
+  created_at  TEXT DEFAULT (datetime('now')),
+  /* КОЙ Е ЗАПИСАЛ РЕДА (v2.4.96, Н5) — служителят от горната лента в мига на
+     записа. Дневният отчет на касата разделя приетите пари по служител, а
+     касиерът се подписва за своите. Заварените редове са без служител: кой ги е
+     приел, базата не знае и отчетът го казва с думи, вместо да ги припише. */
+  employee    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_account_reader ON account_lines(reader_id, date);
 

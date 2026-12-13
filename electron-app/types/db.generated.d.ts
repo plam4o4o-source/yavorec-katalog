@@ -12,6 +12,7 @@ interface DbAccountLines {
   amount: number;
   note: string | null;
   created_at: string | null;
+  employee: string | null;
 }
 /** Ред от таблица `acquisitions`. */
 interface DbAcquisitions {
@@ -465,6 +466,8 @@ interface DbNoticeLog {
   level: number | null;
   channel: string | null;
   loans_count: number | null;
+  body: string | null;
+  employee: string | null;
 }
 /** Ред от таблица `online_request_results`. */
 interface DbOnlineRequestResults {
