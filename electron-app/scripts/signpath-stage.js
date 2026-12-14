@@ -17,7 +17,7 @@
          Без това всяка инсталирана програма би отказала обновлението. */
 const fs = require('fs');
 const path = require('path');
-const { stageName } = require('./sign-hook');
+const { stageName, isInstaller } = require('./sign-hook');
 const { peSignature } = require('./verify-signatures');
 
 /** @param {string} prepJson */
@@ -54,7 +54,7 @@ function pluginsApply(prepJson, stage) {
 async function finalize(dist, signedDir) {
   const yaml = require('js-yaml');
   const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap');
-  const exe = fs.readdirSync(dist).find(f => /^InvLib-Setup-.+\.exe$/i.test(f));
+  const exe = fs.readdirSync(dist).find(f => isInstaller(f));
   if (!exe) throw new Error('Няма инсталатор в ' + dist);
   const signed = path.join(signedDir, exe);
   if (!fs.existsSync(signed)) throw new Error('SignPath не върна ' + exe);

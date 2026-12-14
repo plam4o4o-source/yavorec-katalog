@@ -34,6 +34,15 @@ const path = require('path');
 const crypto = require('crypto');
 
 const INSTALLER_RE = /^InvLib-Setup-.+\.exe$/i;
+/* Деинсталаторът се генерира под ИМЕТО НА ИНСТАЛАТОРА с наставка
+   („InvLib-Setup-2.4.95.__uninstaller.exe“, NsisTarget в electron-builder).
+   Първата проба на пътя на SignPath на Windows го взе за инсталатора: не беше
+   събран в обиколка 1 и излезе неподписан вътре в подписания инсталатор. */
+/** @param {string} file */
+function isInstaller(file) {
+  const name = path.basename(file);
+  return INSTALLER_RE.test(name) && !/__uninstaller\.exe$/i.test(name);
+}
 
 /** @param {string} file */
 function sha256(file) {
@@ -58,9 +67,9 @@ async function signHook(cfg) {
   const file = cfg.path;
   const mode = process.env.SIGN_HOOK_MODE;
   const d = stageDirs();
-  const isInstaller = INSTALLER_RE.test(path.basename(file));
+  const installer = isInstaller(file);
   if (mode === 'collect') {
-    if (isInstaller) return;   // в първата обиколка инсталаторът още е с неподписани части
+    if (installer) return;   // в първата обиколка инсталаторът още е с неподписани части
     fs.mkdirSync(d.unsigned, { recursive: true });
     fs.copyFileSync(file, path.join(d.unsigned, stageName(file)));
     return;
@@ -68,7 +77,7 @@ async function signHook(cfg) {
   if (mode === 'apply') {
     const signed = path.join(d.signed, stageName(file));
     if (fs.existsSync(signed)) { fs.copyFileSync(signed, file); return; }
-    if (isInstaller) {
+    if (installer) {
       fs.mkdirSync(d.installer, { recursive: true });
       fs.copyFileSync(file, path.join(d.installer, path.basename(file)));
       return;
@@ -82,4 +91,4 @@ async function signHook(cfg) {
 module.exports = signHook;
 module.exports.stageName = stageName;
 module.exports.sha256 = sha256;
-module.exports.INSTALLER_RE = INSTALLER_RE;
+module.exports.isInstaller = isInstaller;

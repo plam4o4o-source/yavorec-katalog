@@ -231,7 +231,14 @@ test('sign-hook: първото сглобяване събира копия, в
     process.env.SIGN_HOOK_MODE = 'collect';
     await signHook({ path: exe });
     await signHook({ path: inst });                       // инсталаторът не се събира в първата обиколка
-    const collected = fs.readdirSync(path.join(d, 'stage', 'unsigned'));
+    // Деинсталаторът носи името на инсталатора с наставка — събира се (първата
+    // проба на пътя на SignPath на Windows го пропусна и излезе неподписан).
+    const unin = path.join(d, 'InvLib-Setup-9.9.9.__uninstaller.exe'); fs.writeFileSync(unin, fakePe().fill(3, 950));
+    await signHook({ path: unin });
+    assert.equal(signHook.isInstaller(inst), true);
+    assert.equal(signHook.isInstaller(unin), false);
+    const collected = fs.readdirSync(path.join(d, 'stage', 'unsigned')).filter(n => !n.includes('uninstaller'));
+    assert.ok(fs.readdirSync(path.join(d, 'stage', 'unsigned')).some(n => n.endsWith('__InvLib-Setup-9.9.9.__uninstaller.exe')));
     assert.deepEqual(collected, [signHook.stageName(exe)]);
     assert.match(collected[0], /^[0-9a-f]{16}__InvLib\.exe$/);
     assert.equal(peSignature(fs.readFileSync(exe)), 'unsigned', 'събирането не пипа файла');
