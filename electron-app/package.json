@@ -89,6 +89,8 @@
       "!node_modules/better-sqlite3/{deps,src}${/*}",
       "!node_modules/better-sqlite3/build/{deps,Release/obj,Release/.deps}${/*}",
       "!node_modules/better-sqlite3/build/**/*.{pdb,iobj,ipdb,ilk,exp,lib,tlog}",
+      "!node_modules/better-sqlite3/build/Release/test_extension.node",
+      "!node_modules/better-sqlite3/bin${/*}",
       "!node_modules/zxing-wasm/dist/{full,writer,es,miniprogram}${/*}",
       "!node_modules/zxing-wasm/dist/{iife,cjs}/{full,writer}${/*}",
       "!node_modules/zxing-wasm/node_modules${/*}",
@@ -100,6 +102,15 @@
       "icon": "icon.ico",
       "legalTrademarks": "InvLib © Пламен Христов - Пачо",
       "verifyUpdateCodeSignature": false,
+      "signExts": [
+        ".node",
+        "dxcompiler.dll",
+        "ffmpeg.dll",
+        "libEGL.dll",
+        "libGLESv2.dll",
+        "vk_swiftshader.dll",
+        "vulkan-1.dll"
+      ],
       "signtoolOptions": {
         "publisherName": "Plamen Boyanov Hristov",
         "signingHashAlgorithms": [

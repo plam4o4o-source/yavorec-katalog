@@ -1,0 +1,89 @@
+name: Проба на цифровия подпис (самоиздаден сертификат)
+
+# Доказва на истински Windows, че щом има сертификат, ВСЕКИ изпълним файл в
+# изданието излиза подписан: инсталаторът, приставките на NSIS, които той
+# разархивира, деинсталаторът, InvLib.exe, elevate.exe, DLL файловете на
+# Chromium и модулът на базата. Smart App Control в Windows 11 проверява всеки
+# от тях поотделно — един неподписан стига, за да спре програмата.
+#
+# Сертификатът тук е самоиздаден и временен (важи само на тази машина, за
+# проверката); изданието не се публикува. Истинският подпис е в
+# release-electron.yml. Пуска се при промяна по сглобката или подписа и ръчно.
+
+on:
+  pull_request:
+    paths:
+      - 'electron-app/package.json'
+      - 'electron-app/package-lock.json'
+      - 'electron-app/scripts/signing-config.js'
+      - 'electron-app/scripts/builder-config.js'
+      - 'electron-app/scripts/nsis-signing-prep.js'
+      - 'electron-app/scripts/verify-signatures.js'
+      - 'electron-app/scripts/verify-release-signatures.ps1'
+      - 'electron-app/build/installer.nsh'
+      - '.github/workflows/release-electron.yml'
+      - '.github/workflows/podpis-proba.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  proba:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: electron-app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Самоиздаден сертификат (само за пробата)
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=InvLib Proba' `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $pw = [guid]::NewGuid().ToString('N')
+          $pfx = Join-Path $env:RUNNER_TEMP 'proba.pfx'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $pw -AsPlainText -Force) | Out-Null
+          # Доверие на тази машина — за да може проверката да изисква статус Valid,
+          # точно както при истинския подпис.
+          $cer = Join-Path $env:RUNNER_TEMP 'proba.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          "CSC_LINK=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "CSC_KEY_PASSWORD=$pw" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PROBA_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PROBA_PW=$pw" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Подписва приставките на инсталатора
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signtool) { Write-Host '::error::signtool.exe не е намерен'; exit 1 }
+          $prep = node scripts/nsis-signing-prep.js (Join-Path $env:RUNNER_TEMP 'nsis-signed') | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "Приставки за подпис: $($prep.dlls.Count)"
+          & $signtool.FullName sign /f $env:PROBA_PFX /p $env:PROBA_PW /fd SHA256 @($prep.dlls) | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::signtool не подписа приставките'; exit 1 }
+          "ELECTRON_BUILDER_NSIS_DIR=$($prep.nsisDir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "ELECTRON_BUILDER_NSIS_RESOURCES_DIR=$($prep.resourcesDir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Сглобява инсталатора (без публикуване)
+        shell: pwsh
+        run: |
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never -c.forceCodeSigning=true
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Всеки изпълним файл трябва да е подписан
+        shell: pwsh
+        run: ./scripts/verify-release-signatures.ps1 -Dist dist -Require

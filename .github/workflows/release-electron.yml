@@ -139,6 +139,69 @@ jobs:
             Write-Host 'Сертификатът е зареден — инсталаторът ще бъде подписан.'
           }
 
+      # ПОДПИС ПРЕЗ AZURE ARTIFACT SIGNING (v2.4.96) — заради Smart App Control.
+      # Smart App Control в Windows 11 спира всеки неподписан изпълним файл, за
+      # който облакът на Microsoft няма мнение — а всяко ново издание е такова.
+      # Включва се сам, щом в хранилището (Settings → Secrets and variables →
+      # Actions) има:
+      #   Variables: ARTIFACT_SIGNING_ENDPOINT, ARTIFACT_SIGNING_ACCOUNT,
+      #              ARTIFACT_SIGNING_PROFILE, ARTIFACT_SIGNING_PUBLISHER
+      #   Secrets:   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+      # Без нито една от тях изданието излиза неподписано, както досега; с част
+      # от тях — спира (scripts/signing-config.js). Стъпките за създаване на
+      # акаунта са в README-bibliotekar.md, „Цифров подпис и антивирусни програми“.
+      - name: Проверява настройките за подпис
+        shell: pwsh
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          ARTIFACT_SIGNING_PUBLISHER: ${{ vars.ARTIFACT_SIGNING_PUBLISHER }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          $mode = node -e "const c=require('./scripts/signing-config').azureSigning(process.env); process.stdout.write(c ? 'azure' : 'none')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($mode -eq 'azure') {
+            foreach ($k in 'AZURE_TENANT_ID','AZURE_CLIENT_ID','AZURE_CLIENT_SECRET') {
+              if (-not [Environment]::GetEnvironmentVariable($k)) { Write-Host "::error::Подписът е настроен, но липсва secret $k."; exit 1 }
+            }
+            Write-Host "Подпис: Azure Artifact Signing, издател „$env:ARTIFACT_SIGNING_PUBLISHER“."
+          } else {
+            Write-Host '::warning::Няма настройки за подпис — изданието ще бъде НЕПОДПИСАНО и Smart App Control ще го блокира.'
+          }
+          "SIGN_MODE=$mode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # Приставките на инсталатора (DLL, които NSIS разархивира в %TEMP% и
+      # зарежда) — electron-builder не ги подписва. Подписват се копия, към които
+      # сочат ELECTRON_BUILDER_NSIS_DIR и ELECTRON_BUILDER_NSIS_RESOURCES_DIR
+      # (виж scripts/nsis-signing-prep.js).
+      - name: Подписва приставките на инсталатора
+        if: env.SIGN_MODE == 'azure'
+        shell: pwsh
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser
+          $prep = node scripts/nsis-signing-prep.js (Join-Path $env:RUNNER_TEMP 'nsis-signed') | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "Приставки за подпис: $($prep.dlls.Count)"
+          foreach ($dir in @((Join-Path $prep.nsisDir 'Plugins'), (Join-Path $prep.resourcesDir 'plugins'))) {
+            Invoke-TrustedSigning -Endpoint $env:ARTIFACT_SIGNING_ENDPOINT `
+              -CodeSigningAccountName $env:ARTIFACT_SIGNING_ACCOUNT -CertificateProfileName $env:ARTIFACT_SIGNING_PROFILE `
+              -FilesFolder $dir -FilesFolderFilter dll -FilesFolderRecurse `
+              -FileDigest SHA256 -TimestampRfc3161 'http://timestamp.acs.microsoft.com' -TimestampDigest SHA256
+          }
+          node scripts/verify-signatures.js $prep.nsisDir $prep.resourcesDir | Select-String -Pattern 'Plugins|plugins|неподписани' | ForEach-Object { $_.Line }
+          $bad = $prep.dlls | Where-Object { (Get-AuthenticodeSignature $_).Status -ne 'Valid' }
+          if ($bad) { Write-Host "::error::Неподписани приставки: $($bad -join ', ')"; exit 1 }
+
       # GitHub понякога връща "422 Published releases must have a valid tag" при
       # СЪЗДАВАНЕ на нов release+таг едновременно (v1.24.0 се провали точно така) —
       # временна нестабилност в API-то, потвърдена и от отворени issue-та на
@@ -152,7 +215,7 @@ jobs:
           $maxAttempts = 3
           for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
             Write-Host "Опит $attempt от $maxAttempts…"
-            npm run build -- --publish always $env:SIGN_ARG
+            npm run build -- --config scripts/builder-config.js --publish always
             if ($LASTEXITCODE -eq 0) { exit 0 }
             if ($attempt -lt $maxAttempts) {
               $delay = 15 * $attempt
@@ -166,20 +229,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          ARTIFACT_SIGNING_PUBLISHER: ${{ vars.ARTIFACT_SIGNING_PUBLISHER }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
 
-      - name: Показва дали инсталаторът е подписан
+      # ПРОВЕРКА ФАЙЛ ПО ФАЙЛ (v2.4.96). Smart App Control проверява поотделно
+      # всеки изпълним файл, който Windows зарежда — затова се разархивира и
+      # самият инсталатор (приставките и деинсталаторът) и пакетът на програмата.
+      # При подпис: всеки файл трябва да е Valid, иначе изданието се маркира
+      # като неуспешно. Без подпис: само отчет. И в двата случая резултатът
+      # влиза в описанието на изданието.
+      - name: Проверява подписа на всеки изпълним файл
         shell: pwsh
         run: |
-          $exe = Get-ChildItem dist\*.exe | Select-Object -First 1
-          if (-not $exe) { Write-Host 'няма .exe файл'; exit 0 }
-          $sig = Get-AuthenticodeSignature $exe.FullName
-          Write-Host "Файл:    $($exe.Name)"
-          Write-Host "Подпис:  $($sig.Status)"
-          if ($sig.SignerCertificate) {
-            Write-Host "Издаден на: $($sig.SignerCertificate.Subject)"
-          } else {
-            Write-Host 'Инсталаторът е НЕПОДПИСАН — виж README, раздел „Цифров подпис“.'
-          }
+          $p = @{ Dist = 'dist'; NotesFile = $env:RELEASE_NOTES_FILE }
+          if ($env:SIGN_MODE -eq 'azure') { $p.Require = $true }
+          ./scripts/verify-release-signatures.ps1 @p
 
       # SHA-256 контролни суми на публикуваните файлове, качени като
       # SHA256SUMS.txt в самия release. Две ползи, и двете свързани с това, че
