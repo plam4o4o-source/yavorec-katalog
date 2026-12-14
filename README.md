@@ -161,6 +161,13 @@ npm test           # node:test — всички тестове (2540+)
 За уязвимости вижте [`SECURITY.md`](SECURITY.md) — предпочитаният канал е
 GitHub Security Advisories (частен доклад), не публичен issue.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by
+[SignPath Foundation](https://signpath.org) — **кандидатства се**; дотогава изданията
+са неподписани. Какво се подписва, как се сглобява, кой одобрява и какви данни
+изпраща програмата: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+
 ## Лиценз
 
 [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later).
@@ -188,8 +195,10 @@ GitHub Security Advisories (частен доклад), не публичен is
 
 ## Пътна карта (Roadmap)
 
-- **Цифров подпис на инсталатора** — премахва предупрежденията на
-  SmartScreen и антивирусните програми; проучени са SignPath Foundation
+- **Цифров подпис на всеки изпълним файл** — нужен е заради Smart App Control в
+  Windows 11 и премахва предупрежденията на SmartScreen и антивирусните програми;
+  сглобяването вече е подготвено за SignPath Foundation (повторна кандидатура, виж
+  [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md)); проучени са SignPath Foundation
   (повторна кандидатура при натрупана публична видимост), Azure Trusted
   Signing и Certum Open Source ([подробности](electron-app/README-bibliotekar.md#цифров-подпис-и-антивирусни-програми))
 - **Обратна връзка от още библиотеки** — програмата е универсална по

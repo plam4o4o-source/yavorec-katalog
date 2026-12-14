@@ -351,10 +351,9 @@ GitHub Actions. В такъв случай подписването става �
 4. В GitHub хранилището → Settings → Secrets and variables → Actions добавяте
    тайните, които SignPath изисква (обичайно `SIGNPATH_API_TOKEN` и
    идентификаторите на организацията/проекта/политиката).
-5. Workflow-ът в `.github/workflows/release-electron.yml` се допълва със
-   стъпка, която праща build артефакта към SignPath (чрез техния GitHub Action
-   `signpath/github-action-submit-signing-request`) и изчаква подписания файл
-   обратно, преди да го публикува в release-а.
+5. Workflow-ът `.github/workflows/release-electron.yml` вече е допълнен с
+   трите заявки през `signpath/github-action-submit-signing-request` — виж
+   „SignPath Foundation — готово за включване“ по-долу.
 
 ### Какво следва след отказа
 
@@ -451,8 +450,9 @@ GitHub Actions. В такъв случай подписването става �
 
   Докато секретите ги няма, build-ът върви както досега и прави неподписан
   инсталатор — нищо не се чупи.
-- Всеки build отпечатва накрая дали инсталаторът е подписан и на чие име, така
-  че не се налага да се проверява ръчно.
+- Всеки build проверява накрая **всеки изпълним файл** в изданието (от v2.4.96 —
+  виж следващия раздел) и вписва резултата в описанието на изданието, така че
+  не се налага да се проверява ръчно.
 
 **Важно след получаване на сертификата:** името в `win.signtoolOptions.publisherName` трябва да
 съвпада **точно** с името в сертификата (полето CN), а
@@ -460,6 +460,114 @@ GitHub Actions. В такъв случай подписването става �
 обновяване ще проверява и подписа на всяка изтеглена нова версия — допълнителна
 защита срещу подменен файл. Сега стои `false`, защото при неподписан
 инсталатор проверката би се провалила и обновяването щеше да спре да работи.
+
+### Smart App Control в Windows 11 — подпис на ВСЕКИ файл (от v2.4.96)
+
+От декември 2026 г. на компютри с Windows 11 се появява „Smart App Control
+blocked an app that may be unsafe“ и програмата не тръгва. Причината е
+обновление на Windows, което премина „Интелигентния контрол на приложенията“
+от „Оценяване“ на „Включено“. Той спира всеки изпълним файл без валиден
+подпис, който облакът на Microsoft не познава, а всяко ново издание е
+непознато. **Изключение само за една програма не може да се направи.** На
+компютъра остава единствено изключването на защитата (наръчник, 14.1).
+
+За разлика от SmartScreen, тук не стига подписан инсталатор: проверява се
+поотделно **всеки** файл, който Windows зарежда. Във v2.4.95 неподписаните бяха
+21 — инсталаторът, осемте приставки (DLL), които инсталаторът разархивира,
+деинсталаторът, `InvLib.exe`, `elevate.exe`, пет DLL на Chromium и трите `.node`
+на `better-sqlite3`. Два от тях (`test_extension.node` и копие в `bin\`) изобщо
+не са нужни и от v2.4.96 не влизат в пакета. Подписани бяха само двата DLL на
+Microsoft.
+
+Какво е подготвено, за да не остане нито един неподписан файл, щом има
+сертификат:
+
+- `win.signExts` в `package.json` добавя към подписа модула на базата (`.node`)
+  и петте неподписани DLL на Chromium. Тези на Microsoft не се пипат.
+- `scripts/nsis-signing-prep.js` взема приставките на инсталатора от кеша на
+  electron-builder. Release процесът ги подписва и electron-builder ги чете от
+  подписаните копия (`ELECTRON_BUILDER_NSIS_DIR`, `ELECTRON_BUILDER_NSIS_RESOURCES_DIR`).
+- `scripts/verify-release-signatures.ps1` разархивира готовия инсталатор и
+  проверява подписа на всеки `.exe`, `.dll` и `.node` вътре.
+- `.github/workflows/podpis-proba.yml` прави всичко това на истински Windows със
+  самоиздаден сертификат и изисква всеки файл да е подписан.
+
+**Подпис през Azure Artifact Signing — готов за включване.** Ако се избере този
+път (на името на читалището, около 10 USD/месец), не се пипа код. След
+създаването на акаунта и профила на сертификата в Azure се добавят:
+
+| Къде | Име | Стойност |
+|---|---|---|
+| Variables | `ARTIFACT_SIGNING_ENDPOINT` | адресът на региона, напр. `https://weu.codesigning.azure.net/` |
+| Variables | `ARTIFACT_SIGNING_ACCOUNT` | името на акаунта за подпис |
+| Variables | `ARTIFACT_SIGNING_PROFILE` | името на профила на сертификата |
+| Variables | `ARTIFACT_SIGNING_PUBLISHER` | издателят точно както е в сертификата |
+| Secrets | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | приложение в Microsoft Entra ID с роля „Artifact Signing Certificate Profile Signer“ |
+
+С тях следващото издание се подписва изцяло, проверката става задължителна, а
+програмата започва да приема само обновления, подписани от същия издател.
+С част от тях изданието спира и казва какво липсва.
+
+**SignPath Foundation — готово за включване (декември 2026 г.).** SignPath
+подписва само артефакт, качен от самото сглобяване в GitHub Actions, и всяка
+заявка се одобрява ръчно. Затова изданието минава през три заявки:
+
+1. приставките на NSIS (`invlib-plugins`) — първо, защото деинсталаторът ги
+   вгражда и трябва да излезе еднакъв в двете сглобявания;
+2. първо сглобяване — събират се всички файлове за подпис (`scripts/sign-hook.js`):
+   програмата, DLL на Chromium, модулът на базата, `elevate.exe`, деинсталаторът
+   (`invlib-files`);
+3. второ сглобяване със същия код — подписаните файлове влизат на мястото си
+   само ако байтовете съвпадат точно; SignPath подписва готовия инсталатор
+   (`invlib-installer`).
+
+Накрая подписаният инсталатор заменя неподписания, а `latest.yml` и `.blockmap`
+се смятат наново, за да работи автоматичното обновяване. Целият път се изпробва
+на всяка промяна в `podpis-proba.yml`, със самоиздаден сертификат на мястото на
+SignPath. На вас остава да одобрите трите заявки в SignPath при всяко издание.
+
+**Кандидатстване** (<https://signpath.org/apply>) — готови отговори:
+
+| Поле | Отговор |
+|---|---|
+| Project name | InvLib |
+| Repository URL | `https://github.com/plam4o4o-source/yavorec-katalog` |
+| Homepage / Download URL | `https://invlib.com/` и `https://github.com/plam4o4o-source/yavorec-katalog/releases` |
+| License | GPL-3.0-or-later |
+| Build system | GitHub Actions, GitHub-hosted runners (`windows-latest`) |
+| Artifacts | Windows NSIS installer (Electron), всеки изпълним файл вътре |
+| Code signing policy | `https://github.com/plam4o4o-source/yavorec-katalog/blob/main/CODE_SIGNING_POLICY.md` |
+| Описание | Безплатна система за читалищни, общински и училищни библиотеки по Наредба № 3 — в ежедневна употреба в НЧ „Васил Левски – 1922“, с. Яворец; редовни издания с описани промени и над 2 600 автоматични теста |
+
+Преди кандидатурата: **двуфакторен вход** в GitHub (Settings → Password and
+authentication) — изисква се за всеки член на екипа. При отказа от август 2026 г.
+липсваше външна видимост; добавете в кандидатурата и препратки от сайта на
+читалището и от страницата на онлайн каталога.
+
+**След одобрение** — в SignPath:
+
+1. Към организацията се добавя предварително готовата „trusted build system“
+   **GitHub.com** и се свързва с проекта; инсталира се GitHub App на SignPath.
+2. В проекта се създават трите Artifact Configurations — съдържанието е в
+   `.signpath/artifact-configurations/` (`invlib-plugins.xml`, `invlib-files.xml`,
+   `invlib-installer.xml`); slug-овете трябва да съвпаднат с имената на файловете.
+3. Създава се API token за CI потребител с право да подава заявки.
+
+В GitHub → Settings → Secrets and variables → Actions:
+
+| Къде | Име | Стойност |
+|---|---|---|
+| Variables | `SIGNPATH_ORGANIZATION_ID` | ID на организацията в SignPath |
+| Variables | `SIGNPATH_PROJECT_SLUG` | slug на проекта |
+| Variables | `SIGNPATH_SIGNING_POLICY_SLUG` | slug на политиката (`release-signing`, а за проба `test-signing`) |
+| Secrets | `SIGNPATH_API_TOKEN` | API токенът |
+
+С тях следващото издание тръгва по пътя на SignPath сам; без тях — както
+досега. Отворени въпроси, които ще се изяснят при първата проба с
+`test-signing`: дали SignPath ще подпише и DLL файловете на Chromium (те са на
+трета страна) и файла `.node`. Ако откаже, тези файлове остават неподписани и
+трябва да се види дали Smart App Control ги пропуска (същите DLL има във всяка
+програма на Electron 43.9).
 
 ### Имам български КЕП (B-Trust, StampIT, Evrotrust) — върши ли работа?
 

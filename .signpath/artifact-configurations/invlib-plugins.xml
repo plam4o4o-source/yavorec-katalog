@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  InvLib — заявка 1: приставките (DLL) на NSIS, които инсталаторът и
+  деинсталаторът разархивират в %TEMP% и зареждат. Slug в SignPath:
+  „invlib-plugins“ (или стойността на SIGNPATH_ARTIFACT_CONFIG_PLUGINS).
+  Подписват се ПРЕДИ първото сглобяване: деинсталаторът ги вгражда и трябва да
+  излезе еднакъв в двете сглобявания (виж scripts/signpath-stage.js).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="*.dll" min-matches="8" max-matches="unbounded" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
