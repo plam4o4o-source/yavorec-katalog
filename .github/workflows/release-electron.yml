@@ -160,16 +160,21 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
         run: |
-          $mode = node -e "const c=require('./scripts/signing-config').azureSigning(process.env); process.stdout.write(c ? 'azure' : 'none')"
+          $mode = node -e "process.stdout.write(require('./scripts/signing-config').signingMode(process.env))"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          if ($mode -eq 'azure') {
-            foreach ($k in 'AZURE_TENANT_ID','AZURE_CLIENT_ID','AZURE_CLIENT_SECRET') {
-              if (-not [Environment]::GetEnvironmentVariable($k)) { Write-Host "::error::Подписът е настроен, но липсва secret $k."; exit 1 }
-            }
-            Write-Host ('Подпис: Azure Artifact Signing, издател „{0}“.' -f $env:ARTIFACT_SIGNING_PUBLISHER)
-          } else {
-            Write-Host '::warning::Няма настройки за подпис — изданието ще бъде НЕПОДПИСАНО и Smart App Control ще го блокира.'
+          $secrets = @{ azure = @('AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET'); signpath = @('SIGNPATH_API_TOKEN'); none = @() }
+          foreach ($k in $secrets[$mode]) {
+            if (-not [Environment]::GetEnvironmentVariable($k)) { Write-Host "::error::Подписът е настроен, но липсва secret $k."; exit 1 }
+          }
+          switch ($mode) {
+            'azure'    { Write-Host ('Подпис: Azure Artifact Signing, издател „{0}“.' -f $env:ARTIFACT_SIGNING_PUBLISHER) }
+            'signpath' { Write-Host 'Подпис: SignPath Foundation — две заявки, всяка се одобрява ръчно в SignPath.' }
+            default    { Write-Host '::warning::Няма настройки за подпис — изданието ще бъде НЕПОДПИСАНО и Smart App Control ще го блокира.' }
           }
           "SIGN_MODE=$mode" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
@@ -204,6 +209,108 @@ jobs:
           $bad = $prep.dlls | Where-Object { (Get-AuthenticodeSignature $_).Status -ne 'Valid' }
           if ($bad) { Write-Host "::error::Неподписани приставки: $($bad -join ', ')"; exit 1 }
 
+      # ПОДПИС ПРЕЗ SIGNPATH FOUNDATION — ДВЕ ОБИКОЛКИ (виж scripts/sign-hook.js).
+      # SignPath подписва само артефакт, качен от самото сглобяване, и всяка
+      # заявка чака ръчно одобрение в SignPath (до един час на заявка).
+      #   1) първо сглобяване: всеки файл за подпис + приставките на NSIS → SignPath;
+      #   2) второ сглобяване със същия код: подписаните файлове влизат на мястото
+      #      си, готовият инсталатор → SignPath;
+      #   3) подписаният инсталатор заменя неподписания; latest.yml и .blockmap
+      #      се смятат наново; трите файла се качват в изданието.
+      - name: 'SignPath: подготовка и първо сглобяване'
+        if: env.SIGN_MODE == 'signpath'
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'signpath'
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis-signed'
+          node scripts/nsis-signing-prep.js $nsis
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:ELECTRON_BUILDER_NSIS_DIR = Join-Path $nsis 'nsis'
+          $env:ELECTRON_BUILDER_NSIS_RESOURCES_DIR = Join-Path $nsis 'nsis-resources'
+          node scripts/signpath-stage.js plugins-collect (Join-Path $nsis 'prep.json') $stage
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:SIGN_HOOK_MODE = 'collect'; $env:SIGN_HOOK_DIR = $stage
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item -Recurse -Force dist
+          Write-Host "Файлове за SignPath (обиколка 1): $((Get-ChildItem (Join-Path $stage 'unsigned')).Count)"
+          "SIGN_HOOK_DIR=$stage" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 'SignPath: качва файловете за подпис'
+        id: sp-files
+        if: env.SIGN_MODE == 'signpath'
+        uses: actions/upload-artifact@v7
+        with:
+          name: invlib-za-podpis-${{ env.RELEASE_TAG }}
+          path: ${{ runner.temp }}/signpath/unsigned/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 'SignPath: подписва файловете (обиколка 1, чака одобрение)'
+        if: env.SIGN_MODE == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_FILES || 'invlib-files' }}
+          github-artifact-id: ${{ steps.sp-files.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/signpath/signed
+
+      - name: 'SignPath: второ сглобяване с подписаните файлове'
+        if: env.SIGN_MODE == 'signpath'
+        shell: pwsh
+        run: |
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis-signed'
+          node scripts/signpath-stage.js plugins-apply (Join-Path $nsis 'prep.json') $env:SIGN_HOOK_DIR
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:SIGN_HOOK_MODE = 'apply'
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: 'SignPath: качва инсталатора за подпис'
+        id: sp-installer
+        if: env.SIGN_MODE == 'signpath'
+        uses: actions/upload-artifact@v7
+        with:
+          name: invlib-instalator-${{ env.RELEASE_TAG }}
+          path: ${{ runner.temp }}/signpath/installer/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 'SignPath: подписва инсталатора (обиколка 2, чака одобрение)'
+        if: env.SIGN_MODE == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_INSTALLER || 'invlib-installer' }}
+          github-artifact-id: ${{ steps.sp-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/signpath/installer-signed
+
+      - name: 'SignPath: подписаният инсталатор в изданието'
+        if: env.SIGN_MODE == 'signpath'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/signpath-stage.js finalize dist (Join-Path $env:SIGN_HOOK_DIR 'installer-signed')
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -match '^InvLib-Setup-.+\.exe(\.blockmap)?$' -or $_.Name -eq 'latest.yml' })
+          if ($files.Count -ne 3) { Write-Host "::error::Очакват се 3 файла за изданието, а са $($files.Count)."; exit 1 }
+          gh release upload $env:RELEASE_TAG ($files | ForEach-Object FullName) --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ((Get-Item $env:RELEASE_NOTES_FILE).Length -gt 0) {
+            Add-Content -Path $env:RELEASE_NOTES_FILE -Encoding utf8 -Value ("`n" + 'Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org) — виж [Code signing policy](https://github.com/plam4o4o-source/yavorec-katalog/blob/main/CODE_SIGNING_POLICY.md).')
+          }
+
       # GitHub понякога връща "422 Published releases must have a valid tag" при
       # СЪЗДАВАНЕ на нов release+таг едновременно (v1.24.0 се провали точно така) —
       # временна нестабилност в API-то, потвърдена и от отворени issue-та на
@@ -212,6 +319,7 @@ jobs:
       # само публикуването — electron-builder презаписва вече качените assets при
       # повторен опит без грешка, а изчистването на dist/ гарантира чист старт.
       - name: Build and publish release (с повторен опит при временна грешка на GitHub)
+        if: env.SIGN_MODE != 'signpath'
         shell: pwsh
         run: |
           $maxAttempts = 3
@@ -249,7 +357,7 @@ jobs:
         shell: pwsh
         run: |
           $p = @{ Dist = 'dist'; NotesFile = $env:RELEASE_NOTES_FILE }
-          if ($env:SIGN_MODE -eq 'azure') { $p.Require = $true }
+          if ($env:SIGN_MODE -in 'azure', 'signpath') { $p.Require = $true }
           ./scripts/verify-release-signatures.ps1 @p
 
       # SHA-256 контролни суми на публикуваните файлове, качени като

@@ -351,10 +351,9 @@ GitHub Actions. В такъв случай подписването става �
 4. В GitHub хранилището → Settings → Secrets and variables → Actions добавяте
    тайните, които SignPath изисква (обичайно `SIGNPATH_API_TOKEN` и
    идентификаторите на организацията/проекта/политиката).
-5. Workflow-ът в `.github/workflows/release-electron.yml` се допълва със
-   стъпка, която праща build артефакта към SignPath (чрез техния GitHub Action
-   `signpath/github-action-submit-signing-request`) и изчаква подписания файл
-   обратно, преди да го публикува в release-а.
+5. Workflow-ът `.github/workflows/release-electron.yml` вече е допълнен с
+   двете обиколки през `signpath/github-action-submit-signing-request` — виж
+   „SignPath Foundation — готово за включване“ по-долу.
 
 ### Какво следва след отказа
 
@@ -509,9 +508,64 @@ Microsoft.
 програмата започва да приема само обновления, подписани от същия издател.
 С част от тях изданието спира и казва какво липсва.
 
-**SignPath Foundation** подписва през своя услуга, не вътре в electron-builder.
-След одобрение release процесът ще се свърже с нея по указанията ѝ; скриптовете
-за приставките и проверката важат и тогава.
+**SignPath Foundation — готово за включване (декември 2026 г.).** SignPath
+подписва само артефакт, качен от самото сглобяване в GitHub Actions, и всяка
+заявка се одобрява ръчно. Затова изданието минава в две обиколки:
+
+1. първо сглобяване — събират се всички файлове за подпис (`scripts/sign-hook.js`)
+   и приставките на NSIS; SignPath ги подписва наведнъж (`invlib-files`);
+2. второ сглобяване със същия код — подписаните файлове влизат на мястото си
+   само ако байтовете съвпадат точно; SignPath подписва готовия инсталатор
+   (`invlib-installer`);
+3. подписаният инсталатор заменя неподписания, а `latest.yml` и `.blockmap` се
+   смятат наново, за да работи автоматичното обновяване.
+
+Целият път се изпробва на всяка промяна в `podpis-proba.yml`, като заявките към
+SignPath са заменени със самоиздаден сертификат. На вас остава да одобрите
+двете заявки в SignPath при всяко издание.
+
+**Кандидатстване** (<https://signpath.org/apply>) — готови отговори:
+
+| Поле | Отговор |
+|---|---|
+| Project name | InvLib |
+| Repository URL | `https://github.com/plam4o4o-source/yavorec-katalog` |
+| Homepage / Download URL | `https://invlib.com/` и `https://github.com/plam4o4o-source/yavorec-katalog/releases` |
+| License | GPL-3.0-or-later |
+| Build system | GitHub Actions, GitHub-hosted runners (`windows-latest`) |
+| Artifacts | Windows NSIS installer (Electron), всеки изпълним файл вътре |
+| Code signing policy | `https://github.com/plam4o4o-source/yavorec-katalog/blob/main/CODE_SIGNING_POLICY.md` |
+| Описание | Безплатна система за читалищни, общински и училищни библиотеки по Наредба № 3 — в ежедневна употреба в НЧ „Васил Левски – 1922“, с. Яворец; редовни издания с описани промени и над 2 600 автоматични теста |
+
+Преди кандидатурата: **двуфакторен вход** в GitHub (Settings → Password and
+authentication) — изисква се за всеки член на екипа. При отказа от август 2026 г.
+липсваше външна видимост; добавете в кандидатурата и препратки от сайта на
+читалището и от страницата на онлайн каталога.
+
+**След одобрение** — в SignPath:
+
+1. Към организацията се добавя предварително готовата „trusted build system“
+   **GitHub.com** и се свързва с проекта; инсталира се GitHub App на SignPath.
+2. В проекта се създават двете Artifact Configurations — съдържанието е в
+   `.signpath/artifact-configurations/invlib-files.xml` и `invlib-installer.xml`
+   (slug-овете трябва да съвпаднат: `invlib-files`, `invlib-installer`).
+3. Създава се API token за CI потребител с право да подава заявки.
+
+В GitHub → Settings → Secrets and variables → Actions:
+
+| Къде | Име | Стойност |
+|---|---|---|
+| Variables | `SIGNPATH_ORGANIZATION_ID` | ID на организацията в SignPath |
+| Variables | `SIGNPATH_PROJECT_SLUG` | slug на проекта |
+| Variables | `SIGNPATH_SIGNING_POLICY_SLUG` | slug на политиката (`release-signing`, а за проба `test-signing`) |
+| Secrets | `SIGNPATH_API_TOKEN` | API токенът |
+
+С тях следващото издание тръгва по пътя на SignPath сам; без тях — както
+досега. Отворени въпроси, които ще се изяснят при първата проба с
+`test-signing`: дали SignPath ще подпише и DLL файловете на Chromium (те са на
+трета страна) и файла `.node`. Ако откаже, тези файлове остават неподписани и
+трябва да се види дали Smart App Control ги пропуска (същите DLL има във всяка
+програма на Electron 43.9).
 
 ### Имам български КЕП (B-Trust, StampIT, Evrotrust) — върши ли работа?
 

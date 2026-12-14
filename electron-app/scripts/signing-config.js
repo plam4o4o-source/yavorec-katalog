@@ -53,11 +53,56 @@ function azureSigning(env) {
   return { endpoint: v[0], codeSigningAccountName: v[1], certificateProfileName: v[2], publisherName: v[3] };
 }
 
+/* SignPath Foundation — настройките на хранилището (Variables; ключът за API
+   е в Secrets: SIGNPATH_API_TOKEN, проверява го release процесът). Слъговете на
+   двете конфигурации на артефакти имат стойности по подразбиране — тези от
+   .signpath/artifact-configurations/ в хранилището. */
+const SIGNPATH_VARS = ['SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG'];
+
+/** @param {Record<string, string|undefined>} env @returns {null | {organizationId:string, projectSlug:string, policySlug:string, filesConfig:string, installerConfig:string}} */
+function signpathSigning(env) {
+  const v = SIGNPATH_VARS.map(k => String((env && env[k]) || '').trim());
+  if (v.every(x => !x)) return null;
+  const missing = SIGNPATH_VARS.filter((k, i) => !v[i]);
+  if (missing.length) {
+    throw new Error('Подписът през SignPath е настроен наполовина — липсва: ' + missing.join(', ') + '.');
+  }
+  return {
+    organizationId: v[0], projectSlug: v[1], policySlug: v[2],
+    filesConfig: String(env.SIGNPATH_ARTIFACT_CONFIG_FILES || '').trim() || 'invlib-files',
+    installerConfig: String(env.SIGNPATH_ARTIFACT_CONFIG_INSTALLER || '').trim() || 'invlib-installer'
+  };
+}
+
+/** Кой подпис е настроен: 'azure' | 'signpath' | 'none'. Двата наведнъж — грешка. @param {Record<string, string|undefined>} env */
+function signingMode(env) {
+  const az = azureSigning(env || {});
+  const sp = signpathSigning(env || {});
+  if (az && sp) throw new Error('Настроени са и Azure Artifact Signing, и SignPath — оставете само единия.');
+  return az ? 'azure' : sp ? 'signpath' : 'none';
+}
+
+/* SignPath: подписът е външен, в две обиколки — electron-builder вика
+   scripts/sign-hook.js вместо signtool (виж обяснението там). Режимът идва от
+   SIGN_HOOK_MODE (collect | apply), който release процесът задава сам. */
+const HOOK_MODES = ['collect', 'apply'];
+
 /** Конфигурацията на electron-builder за изданието. @param {Record<string, string|undefined>} env */
 function buildConfig(env) {
   const pkg = require(path.join(__dirname, '..', 'package.json'));
   const base = JSON.parse(JSON.stringify(pkg.build));
-  const az = azureSigning(env || {});
+  const e = env || {};
+  const az = azureSigning(e);
+  const hook = String(e.SIGN_HOOK_MODE || '').trim();
+  if (hook) {
+    if (!HOOK_MODES.includes(hook)) throw new Error('SIGN_HOOK_MODE трябва да е „collect“ или „apply“, а е „' + hook + '“.');
+    if (az) throw new Error('Подпис през SignPath и през Azure едновременно — изберете единия.');
+    return {
+      ...base,
+      forceCodeSigning: true,
+      win: { ...base.win, signtoolOptions: { ...base.win.signtoolOptions, sign: path.join(__dirname, 'sign-hook.js') } }
+    };
+  }
   if (!az) return base;
   // signtoolOptions (подписът с .pfx файл) и azureSignOptions не вървят заедно.
   const { signtoolOptions: _pfx, ...win } = base.win;
@@ -68,4 +113,4 @@ function buildConfig(env) {
   };
 }
 
-module.exports = { VARS, azureSigning, buildConfig };
+module.exports = { VARS, SIGNPATH_VARS, HOOK_MODES, azureSigning, signpathSigning, signingMode, buildConfig };

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  InvLib — обиколка 1: всичко, което Windows зарежда, освен самия инсталатор.
+  Поставя се в SignPath → проект → Artifact Configurations със slug „invlib-files“
+  (или друг, записан в променливата SIGNPATH_ARTIFACT_CONFIG_FILES на хранилището).
+
+  Артефактът е плоска папка, която release-electron.yml събира при първото
+  сглобяване (scripts/sign-hook.js, scripts/signpath-stage.js). Имената са
+  <16 знака SHA-256>__<име>, напр. 525d97925b92a7b6__InvLib.exe:
+    *.exe  — InvLib.exe, elevate.exe, деинсталаторът (Uninstall InvLib.exe)
+    *.dll  — петте неподписани DLL на Chromium и приставките на NSIS
+    *.node — модулът на базата (better-sqlite3), компилиран в същото сглобяване
+  DLL файловете на Microsoft (d3dcompiler_47.dll, dxil.dll) не влизат — те са
+  подписани от Microsoft.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file-set>
+      <include path="*.exe" min-matches="3" max-matches="unbounded" />
+      <include path="*.dll" min-matches="1" max-matches="unbounded" />
+      <include path="*.node" min-matches="1" max-matches="1" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
