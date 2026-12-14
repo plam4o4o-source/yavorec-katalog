@@ -54,10 +54,13 @@ if ($stray.Count) { Write-Host "::error::В пакета има излишни �
 
 $bad = @($rows | Where-Object { $_.Status -ne 'Valid' })
 $pub = ($rows | Where-Object { $_.File -like 'installer\InvLib-Setup*' } | Select-Object -First 1).Signer
+# Шаблоните са в ЕДИНИЧНИ кавички и стойностите влизат с -f: PowerShell приема
+# българските „ и “ за двойни кавички и в низ с двойни кавички те го прекъсват
+# (първата проба на Windows падна точно на този ред).
 $note = if ($bad.Count -eq 0) {
-  "**Цифров подпис:** всички $($rows.Count) изпълними файла (инсталатор, приставки, деинсталатор, програма, модул на базата) са подписани — издател „$pub“."
+  '**Цифров подпис:** всички {0} изпълними файла (инсталатор, приставки, деинсталатор, програма, модул на базата) са подписани — издател „{1}“.' -f $rows.Count, $pub
 } else {
-  "**Цифров подпис:** $($rows.Count - $bad.Count) от $($rows.Count) изпълними файла са подписани (без наша намеса — само тези на Microsoft). Неподписаното издание може да бъде блокирано от Smart App Control в Windows 11 — виж README-bibliotekar.md, „Цифров подпис и антивирусни програми“."
+  '**Цифров подпис:** {0} от {1} изпълними файла са подписани (без наша намеса — само тези на Microsoft). Неподписаното издание може да бъде блокирано от Smart App Control в Windows 11 — виж README-bibliotekar.md, „Цифров подпис и антивирусни програми“.' -f ($rows.Count - $bad.Count), $rows.Count
 }
 Write-Host $note
 if ($NotesFile -and (Test-Path $NotesFile) -and (Get-Item $NotesFile).Length -gt 0) {

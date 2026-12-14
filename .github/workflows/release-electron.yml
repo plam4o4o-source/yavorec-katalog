@@ -167,7 +167,7 @@ jobs:
             foreach ($k in 'AZURE_TENANT_ID','AZURE_CLIENT_ID','AZURE_CLIENT_SECRET') {
               if (-not [Environment]::GetEnvironmentVariable($k)) { Write-Host "::error::Подписът е настроен, но липсва secret $k."; exit 1 }
             }
-            Write-Host "Подпис: Azure Artifact Signing, издател „$env:ARTIFACT_SIGNING_PUBLISHER“."
+            Write-Host ('Подпис: Azure Artifact Signing, издател „{0}“.' -f $env:ARTIFACT_SIGNING_PUBLISHER)
           } else {
             Write-Host '::warning::Няма настройки за подпис — изданието ще бъде НЕПОДПИСАНО и Smart App Control ще го блокира.'
           }

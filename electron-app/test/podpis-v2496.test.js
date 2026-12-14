@@ -176,3 +176,23 @@ test('пробното сглобяване на Windows подписва вси
     assert.ok(y.includes(f), 'пробата се пуска и при промяна на ' + f);
   }
 });
+
+test('PowerShell: българските кавички „ “ не стоят в низ с двойни кавички', () => {
+  /* PowerShell приема „ “ ” за двойни кавички: "издател „$pub“" се прекъсва още
+     на „ и скриптът не тръгва (първата проба на Windows падна точно така, с
+     ParserError). Текст с български кавички — само в единични кавички и с -f. */
+  const sources = [
+    ['scripts/verify-release-signatures.ps1', read(APP, 'scripts', 'verify-release-signatures.ps1')],
+    ['release-electron.yml', read(ROOT, '.github', 'workflows', 'release-electron.yml')],
+    ['podpis-proba.yml', read(ROOT, '.github', 'workflows', 'podpis-proba.yml')]
+  ];
+  for (const [name, src] of sources) {
+    const code = src.replace(/<#[\s\S]*?#>/g, '').split('\n')
+      .filter(l => !/^\s*#/.test(l) && !/^\s*(- )?name:/.test(l));
+    for (const l of code) {
+      for (const m of l.matchAll(/"[^"\n]*"/g)) {
+        assert.doesNotMatch(m[0], /[„“”]/, `${name}: ${l.trim().slice(0, 100)}`);
+      }
+    }
+  }
+});
