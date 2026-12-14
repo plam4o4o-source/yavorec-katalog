@@ -92,12 +92,25 @@ v2.4.96 или при празна лента). Разпечатката зав�
 Екранният четец го чете „Покажи паролата“/„Скрий паролата“, работи с клавиатура, не изпраща формата,
 а паролата се скрива отново при затваряне на прозореца. Контрастът е проверен във всички стилове.
 
+**Сайт на разработчика.** „Настройки“ → „Помощ и обратна връзка“ показва под сайта на програмата
+и **сайта на разработчика — phdigital.eu**. Натам водят и знакът на разработчика под картата и в
+лявата лента. Отваря се в браузъра на компютъра. Пропуска се само точно този адрес, както при
+invlib.com: близки адреси (http, поддомейн, с добавки) не стигат до браузъра.
+
+**Подготовка за цифров подпис (Smart App Control в Windows 11).** От тази версия сглобяването може
+да подпише **всеки** изпълним файл, не само инсталатора: самата програма, деинсталатора, приставките
+на инсталатора, библиотеките на Chromium, `elevate.exe` и модула на базата данни. Двата излишни
+`.node` файла вече не влизат в пакета. Подготвени са два пътя — Azure Artifact Signing и SignPath
+Foundation (безплатен за проекти с отворен код; кандидатстването е подадено). Докато подписът не
+бъде одобрен, изданията **остават неподписани** и Smart App Control може да ги спира. Как да се
+провери и какво да се направи — в наръчника, 14.1. Нищо в работата на програмата не се променя.
+
 **Остава.** Падащото меню „Категория“ в картона още сменя категорията **без** бележките на „Смени
 категорията“ (правилата, онлайн достъпа, съгласието и гаранта). За дете, навършило 14 г., ползвайте
 бутона „Смени категорията“.
 
-**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 661 теста в UTC и 2 661 в Europe/Sofia, 0 неуспешни** (преди: 2 616); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в седем файла `test/*-v2496.test.js` —
-по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC) и сглобяването. Схемата е 20.
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 686 теста в UTC и 2 686 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в девет файла `test/*-v2496.test.js` —
+по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа и връзката към сайта на разработчика. Схемата е 20.
 
 **EN:** **Seven things taken from a review of what is new in Koha 26.05 and 26.11: a child who has
 turned 14, a cash report for the day, a register of reminders (and a reminder in the app),
@@ -143,10 +156,19 @@ GDPR, euro); Koha bug numbers are given for reference.
 - **Show password** (Koha 26.05 bug 24949): an eye button on every password field, keyboard and
   screen-reader friendly; the password is hidden again when the dialog closes.
 
+- **Developer website:** Settings → "Help and feedback" now links to **phdigital.eu**, and so does
+  the developer mark there and in the side bar. It opens in the system browser. Only that exact
+  address is allowed through, as with invlib.com.
+- **Code signing preparation (Smart App Control in Windows 11):** the build can now sign **every**
+  executable file, not only the installer (the app, the uninstaller, the installer plug-ins, the
+  Chromium DLLs, `elevate.exe` and the database module). Two stray `.node` files are no longer
+  packaged. Azure Artifact Signing and SignPath Foundation are both wired up. Until signing is
+  approved, releases **remain unsigned**. See handbook section 14.1.
+
 **Still open:** the "Category" drop-down on the reader card still changes the category without the
 "Change category" checks — use the button for a child who has turned 14.
 
-**Tested:** `npm run test:all` — all 8 checks pass: **2,661 tests in UTC and 2,661 in Europe/Sofia, 0 failed** (before: 2,616); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in seven `test/*-v2496.test.js` files. Schema 20.
+**Tested:** `npm run test:all` — all 8 checks pass: **2,686 tests in UTC and 2,686 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in nine `test/*-v2496.test.js` files. Schema 20.
 
 ## v2.4.95
 

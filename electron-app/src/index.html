@@ -36,7 +36,10 @@
         <div id="savedIndicator" class="savedIndicator"></div>
         <!-- Знакът на разработчика остава в лентата (v2.4.80), а редът с името и
              версията — само в „Настройки“ (v2.4.79), по искане на автора. -->
-        <img class="devLogo" src="assets/dev-logo.png" alt="Пламен Христов" title="Пламен Христов">
+        <!-- От v2.4.96 знакът води към сайта на разработчика (phdigital.eu) —
+             отваря се в системния браузър през ALLOWED_EXTERNAL_URLS в main.js. -->
+        <a class="devLogoLink" href="https://phdigital.eu/" target="_blank" rel="noopener"
+           title="Пламен Христов — phdigital.eu"><img class="devLogo" src="assets/dev-logo.png" alt="Пламен Христов — сайт на разработчика"></a>
       </div>
     </aside>
     <main id="main">

@@ -1030,6 +1030,9 @@ fieldset legend{font-size:11px; text-transform:uppercase; letter-spacing:.08em; 
    на тъмната, и на светлата лента, затова не се оцветява по темата. Редът с
    авторството е само в „Настройки“ (v2.4.79). */
 .devLogo{display:block; height:26px; width:auto; margin:10px auto 0; opacity:.95}
+.devLogoLink{display:block; border-radius:4px}
+.devLogoLink:hover .devLogo, .devLogoLink:focus-visible .devLogo{opacity:1}
+.devCredit a{display:inline-flex; flex:0 0 auto; border-radius:4px}
 .devCredit{display:flex; align-items:center; gap:10px; margin-top:20px}
 .devCredit img{height:34px; width:auto; flex:0 0 auto}
 .savedIndicator{font-size:11px; color:var(--spineDim); margin-top:8px; text-align:center; display:flex; align-items:center; justify-content:center; gap:5px}

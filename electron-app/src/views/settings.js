@@ -440,13 +440,16 @@ async function renderSetup() {
       какво сте направили и какво се случи.</div>
       <div class="hint" style="margin-bottom:4px">Имейл за връзка и поддръжка:
         <b style="font-family:var(--mono)">${esc(DEV_CONTACT_EMAIL)}</b></div>
-      <div class="hint" style="margin-bottom:10px">Уебсайт на програмата:
+      <div class="hint" style="margin-bottom:4px">Уебсайт на програмата:
         <a href="${esc(DEV_SITE_URL)}" target="_blank" rel="noopener">${esc(DEV_SITE_URL.replace(/^https?:\/\//, ''))}</a></div>
+      <div class="hint" style="margin-bottom:10px">Сайт на разработчика:
+        <a href="${esc(DEV_AUTHOR_URL)}" target="_blank" rel="noopener">${esc(DEV_AUTHOR_URL.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a></div>
       <div class="toolbar">
         <button type="button" class="btn pri" onclick="reportBug()">Съобщи за грешка…</button>
         <button type="button" class="btn" onclick="copyDevEmail()">Копирай имейла</button>
       </div>`)}
-    <div class="devCredit"><img src="assets/dev-logo.png" alt="Пламен Христов">
+    <div class="devCredit"><a href="${esc(DEV_AUTHOR_URL)}" target="_blank" rel="noopener"
+      title="Сайт на разработчика — ${esc(DEV_AUTHOR_URL.replace(/^https?:\/\//, '').replace(/\/$/, ''))}"><img src="assets/dev-logo.png" alt="Пламен Христов — сайт на разработчика"></a>
       <div class="hint" style="font-family:var(--mono);font-size:10.5px">${esc(APP_CREDIT_TEXT)}</div></div>
     </section>
 
@@ -1614,6 +1617,11 @@ window.resetNoticeTemplates = resetNoticeTemplates;
    приложението, затова тук не е нужен отделен IPC канал. */
 const DEV_CONTACT_EMAIL = 'support@invlib.com';
 const DEV_SITE_URL = 'https://invlib.com/';
+/* Сайтът на разработчика (v2.4.96, по искане на автора). Отделен от сайта на
+   програмата: invlib.com е за InvLib, phdigital.eu — за автора. Отваря се в
+   системния браузър само защото е в ALLOWED_EXTERNAL_URLS в main.js — точно
+   този адрес, със завършващата наклонена черта. */
+const DEV_AUTHOR_URL = 'https://phdigital.eu/';
 async function reportBug() {
   const [version, s] = await Promise.all([
     call(window.api.app.getVersion()), call(window.api.settings.get())
