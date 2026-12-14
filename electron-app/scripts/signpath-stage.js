@@ -5,11 +5,14 @@
 
      plugins-collect <prep.json> <stage>
          приставките на NSIS (виж scripts/nsis-signing-prep.js) отиват в
-         <stage>/unsigned заедно с файловете от първото сглобяване — в същата
-         заявка към SignPath;
+         <stage>/plugins — за ОТДЕЛНА заявка към SignPath, ПРЕДИ първото
+         сглобяване. Причината: деинсталаторът вгражда приставките. Ако те се
+         подпишат заедно с останалото, деинсталаторът от първото сглобяване (с
+         неподписани приставки) и този от второто (с подписани) се различават и
+         подписаното му копие не пасва — точно това показа пробата на Windows;
      plugins-apply <prep.json> <stage>
-         подписаните приставки се връщат в копията, от които electron-builder
-         ги чете при второто сглобяване;
+         подписаните приставки от <stage>/plugins-signed се връщат в копията,
+         от които electron-builder ги чете — и при двете сглобявания;
      finalize <dist> <signed-installer-dir>
          подписаният инсталатор (обиколка 2) заменя неподписания в dist, а
          .blockmap и latest.yml се смятат наново: автоматичното обновяване
@@ -29,7 +32,7 @@ function readPrep(prepJson) {
 
 /** @param {string} prepJson @param {string} stage */
 function pluginsCollect(prepJson, stage) {
-  const dir = path.join(stage, 'unsigned');
+  const dir = path.join(stage, 'plugins');
   fs.mkdirSync(dir, { recursive: true });
   const prep = readPrep(prepJson);
   for (const dll of prep.dlls) fs.copyFileSync(dll, path.join(dir, stageName(dll)));
@@ -41,7 +44,7 @@ function pluginsApply(prepJson, stage) {
   const prep = readPrep(prepJson);
   const missing = [];
   for (const dll of prep.dlls) {
-    const signed = path.join(stage, 'signed', stageName(dll));
+    const signed = path.join(stage, 'plugins-signed', stageName(dll));
     if (!fs.existsSync(signed)) { missing.push(path.basename(dll)); continue; }
     if (peSignature(fs.readFileSync(signed)) !== 'signed') throw new Error('Върнатата приставка не е подписана: ' + signed);
     fs.copyFileSync(signed, dll);

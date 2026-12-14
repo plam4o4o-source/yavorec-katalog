@@ -207,7 +207,7 @@ test('режимът на подписа: без нищо — none; SignPath —
   assert.equal(signingMode(FULL), 'azure');
   assert.equal(signingMode(SP), 'signpath');
   assert.deepEqual(signpathSigning(SP), { organizationId: 'org-1', projectSlug: 'invlib', policySlug: 'release-signing',
-    filesConfig: 'invlib-files', installerConfig: 'invlib-installer' });
+    pluginsConfig: 'invlib-plugins', filesConfig: 'invlib-files', installerConfig: 'invlib-installer' });
   assert.throws(() => signingMode({ ...SP, ...FULL }), /и Azure Artifact Signing, и SignPath/);
   assert.throws(() => signingMode({ ...SP, SIGNPATH_PROJECT_SLUG: '' }), /SignPath е настроен наполовина — липсва: SIGNPATH_PROJECT_SLUG/);
 });
@@ -272,12 +272,12 @@ test('signpath-stage: приставките отиват и се връщат; 
     const st = path.join(d, 'stage');
     assert.equal(stage.pluginsCollect(prep, st), 1);
     const name = signHook.stageName(dll);
-    assert.ok(fs.existsSync(path.join(st, 'unsigned', name)));
+    assert.ok(fs.existsSync(path.join(st, 'plugins', name)), 'приставките — в отделна заявка');
     assert.throws(() => stage.pluginsApply(prep, st), /не върна подписани приставки: System\.dll/);
-    fs.mkdirSync(path.join(st, 'signed'));
-    fs.writeFileSync(path.join(st, 'signed', name), fakePe({ pe32plus: false }));
+    fs.mkdirSync(path.join(st, 'plugins-signed'));
+    fs.writeFileSync(path.join(st, 'plugins-signed', name), fakePe({ pe32plus: false }));
     assert.throws(() => stage.pluginsApply(prep, st), /не е подписана/);
-    fs.writeFileSync(path.join(st, 'signed', name), fakePe({ pe32plus: false, signed: true }));
+    fs.writeFileSync(path.join(st, 'plugins-signed', name), fakePe({ pe32plus: false, signed: true }));
     assert.equal(stage.pluginsApply(prep, st), 1);
     assert.equal(peSignature(fs.readFileSync(dll)), 'signed');
 
@@ -305,11 +305,16 @@ test('signpath-stage: приставките отиват и се връщат; 
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('release-electron.yml: пътят на SignPath — две заявки, второ сглобяване, качване на подписаните файлове', () => {
+test('release-electron.yml: пътят на SignPath — три заявки, две сглобявания, качване на подписаните файлове', () => {
   const y = read(ROOT, '.github', 'workflows', 'release-electron.yml');
   assert.match(y, /signingMode\(process\.env\)/);
-  assert.equal((y.match(/uses: signpath\/github-action-submit-signing-request@v3/g) || []).length, 2);
-  assert.equal((y.match(/uses: actions\/upload-artifact@v7/g) || []).length, 2);
+  assert.equal((y.match(/uses: signpath\/github-action-submit-signing-request@v3/g) || []).length, 3);
+  assert.equal((y.match(/uses: actions\/upload-artifact@v7/g) || []).length, 3);
+  assert.match(y, /github-artifact-id: \$\{\{ steps\.sp-plugins\.outputs\.artifact-id \}\}/);
+  assert.match(y, /'invlib-plugins'/);
+  // Приставките се подписват ПРЕДИ първото сглобяване — деинсталаторът ги вгражда.
+  assert.ok(y.indexOf('заявка 1 от 3') < y.indexOf("SignPath: първо сглобяване"));
+  assert.ok(y.indexOf('plugins-apply') > y.indexOf('заявка 1 от 3') && y.indexOf('plugins-apply') < y.indexOf("SIGN_HOOK_MODE = 'collect'"));
   assert.match(y, /github-artifact-id: \$\{\{ steps\.sp-files\.outputs\.artifact-id \}\}/);
   assert.match(y, /github-artifact-id: \$\{\{ steps\.sp-installer\.outputs\.artifact-id \}\}/);
   assert.match(y, /'invlib-files'/);
@@ -329,7 +334,9 @@ test('release-electron.yml: пътят на SignPath — две заявки, в
 test('конфигурациите на артефакти за SignPath са в хранилището и покриват всеки вид файл', () => {
   const files = read(ROOT, '.signpath', 'artifact-configurations', 'invlib-files.xml');
   const inst = read(ROOT, '.signpath', 'artifact-configurations', 'invlib-installer.xml');
-  for (const x of [files, inst]) assert.match(x, /<artifact-configuration xmlns="http:\/\/signpath\.io\/artifact-configuration\/v1">\s*<zip-file>/);
+  const plug = read(ROOT, '.signpath', 'artifact-configurations', 'invlib-plugins.xml');
+  for (const x of [plug, files, inst]) assert.match(x, /<artifact-configuration xmlns="http:\/\/signpath\.io\/artifact-configuration\/v1">\s*<zip-file>/);
+  assert.match(plug, /<include path="\*\.dll" min-matches="8"/);
   for (const ext of ['exe', 'dll', 'node']) assert.match(files, new RegExp(`<include path="\\*\\.${ext}"`), ext);
   assert.match(files, /<for-each>\s*<authenticode-sign \/>\s*<\/for-each>/);
   assert.match(inst, /<pe-file path="InvLib-Setup-\*\.exe">\s*<authenticode-sign \/>/);
@@ -353,6 +360,7 @@ test('Code signing policy: точният текст, ролите и повер
 test('пробата на Windows минава и пътя на SignPath (със самоиздаден сертификат вместо SignPath)', () => {
   const y = read(ROOT, '.github', 'workflows', 'podpis-proba.yml');
   assert.match(y, /signpath-simulacia:/);
+  assert.ok(y.indexOf('Заявка 1 — приставките') < y.indexOf('Първо сглобяване (събира'), 'приставките — преди първото сглобяване');
   assert.match(y, /SIGN_HOOK_MODE = 'collect'/);
   assert.match(y, /SIGN_HOOK_MODE = 'apply'/);
   assert.match(y, /signpath-stage\.js finalize dist/);

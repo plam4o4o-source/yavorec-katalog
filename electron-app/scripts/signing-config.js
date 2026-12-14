@@ -55,11 +55,11 @@ function azureSigning(env) {
 
 /* SignPath Foundation — настройките на хранилището (Variables; ключът за API
    е в Secrets: SIGNPATH_API_TOKEN, проверява го release процесът). Слъговете на
-   двете конфигурации на артефакти имат стойности по подразбиране — тези от
+   трите конфигурации на артефакти имат стойности по подразбиране — тези от
    .signpath/artifact-configurations/ в хранилището. */
 const SIGNPATH_VARS = ['SIGNPATH_ORGANIZATION_ID', 'SIGNPATH_PROJECT_SLUG', 'SIGNPATH_SIGNING_POLICY_SLUG'];
 
-/** @param {Record<string, string|undefined>} env @returns {null | {organizationId:string, projectSlug:string, policySlug:string, filesConfig:string, installerConfig:string}} */
+/** @param {Record<string, string|undefined>} env @returns {null | {organizationId:string, projectSlug:string, policySlug:string, pluginsConfig:string, filesConfig:string, installerConfig:string}} */
 function signpathSigning(env) {
   const v = SIGNPATH_VARS.map(k => String((env && env[k]) || '').trim());
   if (v.every(x => !x)) return null;
@@ -69,6 +69,7 @@ function signpathSigning(env) {
   }
   return {
     organizationId: v[0], projectSlug: v[1], policySlug: v[2],
+    pluginsConfig: String(env.SIGNPATH_ARTIFACT_CONFIG_PLUGINS || '').trim() || 'invlib-plugins',
     filesConfig: String(env.SIGNPATH_ARTIFACT_CONFIG_FILES || '').trim() || 'invlib-files',
     installerConfig: String(env.SIGNPATH_ARTIFACT_CONFIG_INSTALLER || '').trim() || 'invlib-installer'
   };

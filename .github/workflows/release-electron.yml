@@ -209,15 +209,18 @@ jobs:
           $bad = $prep.dlls | Where-Object { (Get-AuthenticodeSignature $_).Status -ne 'Valid' }
           if ($bad) { Write-Host "::error::Неподписани приставки: $($bad -join ', ')"; exit 1 }
 
-      # ПОДПИС ПРЕЗ SIGNPATH FOUNDATION — ДВЕ ОБИКОЛКИ (виж scripts/sign-hook.js).
-      # SignPath подписва само артефакт, качен от самото сглобяване, и всяка
-      # заявка чака ръчно одобрение в SignPath (до един час на заявка).
-      #   1) първо сглобяване: всеки файл за подпис + приставките на NSIS → SignPath;
-      #   2) второ сглобяване със същия код: подписаните файлове влизат на мястото
-      #      си, готовият инсталатор → SignPath;
-      #   3) подписаният инсталатор заменя неподписания; latest.yml и .blockmap
-      #      се смятат наново; трите файла се качват в изданието.
-      - name: 'SignPath: подготовка и първо сглобяване'
+      # ПОДПИС ПРЕЗ SIGNPATH FOUNDATION — ТРИ ЗАЯВКИ (виж scripts/sign-hook.js и
+      # scripts/signpath-stage.js). SignPath подписва само артефакт, качен от
+      # самото сглобяване, и всяка заявка чака ръчно одобрение в SignPath (до
+      # един час на заявка).
+      #   1) приставките на NSIS — преди всичко, защото деинсталаторът ги вгражда;
+      #   2) първо сглобяване: всеки файл за подпис (програма, DLL, модулът на
+      #      базата, elevate.exe, деинсталаторът) → SignPath;
+      #   3) второ сглобяване със същия код: подписаните файлове влизат на мястото
+      #      си само при същите байтове, готовият инсталатор → SignPath;
+      #   накрая подписаният инсталатор заменя неподписания, latest.yml и
+      #   .blockmap се смятат наново и трите файла се качват в изданието.
+      - name: 'SignPath: подготвя приставките на инсталатора'
         if: env.SIGN_MODE == 'signpath'
         shell: pwsh
         run: |
@@ -225,16 +228,45 @@ jobs:
           $nsis = Join-Path $env:RUNNER_TEMP 'nsis-signed'
           node scripts/nsis-signing-prep.js $nsis
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $env:ELECTRON_BUILDER_NSIS_DIR = Join-Path $nsis 'nsis'
-          $env:ELECTRON_BUILDER_NSIS_RESOURCES_DIR = Join-Path $nsis 'nsis-resources'
           node scripts/signpath-stage.js plugins-collect (Join-Path $nsis 'prep.json') $stage
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          $env:SIGN_HOOK_MODE = 'collect'; $env:SIGN_HOOK_DIR = $stage
+          "SIGN_HOOK_DIR=$stage" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 'SignPath: качва приставките'
+        id: sp-plugins
+        if: env.SIGN_MODE == 'signpath'
+        uses: actions/upload-artifact@v7
+        with:
+          name: invlib-pristavki-${{ env.RELEASE_TAG }}
+          path: ${{ runner.temp }}/signpath/plugins/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 'SignPath: подписва приставките (заявка 1 от 3, чака одобрение)'
+        if: env.SIGN_MODE == 'signpath'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_PLUGINS || 'invlib-plugins' }}
+          github-artifact-id: ${{ steps.sp-plugins.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: ${{ runner.temp }}/signpath/plugins-signed
+
+      - name: 'SignPath: първо сглобяване (събира файловете за подпис)'
+        if: env.SIGN_MODE == 'signpath'
+        shell: pwsh
+        run: |
+          node scripts/signpath-stage.js plugins-apply (Join-Path $env:RUNNER_TEMP 'nsis-signed\prep.json') $env:SIGN_HOOK_DIR
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $env:SIGN_HOOK_MODE = 'collect'
           npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Remove-Item -Recurse -Force dist
-          Write-Host "Файлове за SignPath (обиколка 1): $((Get-ChildItem (Join-Path $stage 'unsigned')).Count)"
-          "SIGN_HOOK_DIR=$stage" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Файлове за SignPath (заявка 2): $((Get-ChildItem (Join-Path $env:SIGN_HOOK_DIR 'unsigned')).Count)"
 
       - name: 'SignPath: качва файловете за подпис'
         id: sp-files
@@ -246,7 +278,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: 'SignPath: подписва файловете (обиколка 1, чака одобрение)'
+      - name: 'SignPath: подписва файловете (заявка 2 от 3, чака одобрение)'
         if: env.SIGN_MODE == 'signpath'
         uses: signpath/github-action-submit-signing-request@v3
         with:
@@ -264,9 +296,6 @@ jobs:
         if: env.SIGN_MODE == 'signpath'
         shell: pwsh
         run: |
-          $nsis = Join-Path $env:RUNNER_TEMP 'nsis-signed'
-          node scripts/signpath-stage.js plugins-apply (Join-Path $nsis 'prep.json') $env:SIGN_HOOK_DIR
-          if ($LASTEXITCODE -ne 0) { exit 1 }
           $env:SIGN_HOOK_MODE = 'apply'
           npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -281,7 +310,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - name: 'SignPath: подписва инсталатора (обиколка 2, чака одобрение)'
+      - name: 'SignPath: подписва инсталатора (заявка 3 от 3, чака одобрение)'
         if: env.SIGN_MODE == 'signpath'
         uses: signpath/github-action-submit-signing-request@v3
         with:

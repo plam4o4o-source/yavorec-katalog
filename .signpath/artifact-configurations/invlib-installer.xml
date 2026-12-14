@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  InvLib — обиколка 2: самият инсталатор, сглобен вече с подписаните файлове от
-  обиколка 1. Slug в SignPath: „invlib-installer“ (или стойността на
+  InvLib — заявка 3: самият инсталатор, сглобен вече с подписаните файлове от
+  заявки 1 и 2. Slug в SignPath: „invlib-installer“ (или стойността на
   SIGNPATH_ARTIFACT_CONFIG_INSTALLER).
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
