@@ -167,7 +167,9 @@ test('пробното сглобяване на Windows подписва вси
   assert.match(y, /runs-on: windows-latest/);
   assert.match(y, /New-SelfSignedCertificate -Type CodeSigningCert/);
   assert.match(y, /node scripts\/nsis-signing-prep\.js/);
-  assert.match(y, /--config scripts\/builder-config\.js --publish never -c\.forceCodeSigning=true/);
+  // В кавички: PowerShell иначе разделя -c.forceCodeSigning=true на „-c“ и „.forceCodeSigning=true“
+  // (втората проба на Windows падна точно така — electron-builder търсеше файл с това име).
+  assert.match(y, /--config scripts\/builder-config\.js --publish never '-c\.forceCodeSigning=true'/);
   assert.match(y, /verify-release-signatures\.ps1 -Dist dist -Require/);
   for (const f of ['signing-config.js', 'builder-config.js', 'nsis-signing-prep.js', 'verify-signatures.js',
     'verify-release-signatures.ps1', 'release-electron.yml', 'podpis-proba.yml', 'electron-app/package.json']) {

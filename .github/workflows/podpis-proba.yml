@@ -83,7 +83,7 @@ jobs:
       - name: Сглобява инсталатора (без публикуване)
         shell: pwsh
         run: |
-          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never -c.forceCodeSigning=true
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never '-c.forceCodeSigning=true'
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Всеки изпълним файл трябва да е подписан
