@@ -70,8 +70,10 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
             Sort-Object FullName | Select-Object -Last 1
           if (-not $signtool) { Write-Host '::error::signtool.exe не е намерен'; exit 1 }
-          $prep = node scripts/nsis-signing-prep.js (Join-Path $env:RUNNER_TEMP 'nsis-signed') | ConvertFrom-Json
+          $dir = Join-Path $env:RUNNER_TEMP 'nsis-signed'
+          node scripts/nsis-signing-prep.js $dir
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $prep = Get-Content (Join-Path $dir 'prep.json') -Raw | ConvertFrom-Json
           Write-Host "Приставки за подпис: $($prep.dlls.Count)"
           & $signtool.FullName sign /f $env:PROBA_PFX /p $env:PROBA_PW /fd SHA256 @($prep.dlls) | Out-Null
           if ($LASTEXITCODE -ne 0) { Write-Host '::error::signtool не подписа приставките'; exit 1 }

@@ -18,8 +18,10 @@
         към копията — electron-builder ги чете вместо оригиналите.
 
    Употреба: node scripts/nsis-signing-prep.js <папка>
-   Изход (stdout): JSON { nsisDir, resourcesDir, dlls: [...] }. При наличен
-   GITHUB_ENV двете променливи се записват и там. */
+   Резултат: <папка>/prep.json — { nsisDir, resourcesDir, dlls: [...] }. Във
+   файл, не в stdout: electron-builder, докато тегли пакетите, пише свои редове
+   („• downloaded …“) в stdout и те разваляха JSON (първата проба на Windows
+   падна точно така). При наличен GITHUB_ENV двете променливи се записват и там. */
 const fs = require('fs');
 const path = require('path');
 
@@ -77,7 +79,8 @@ if (require.main === module) {
       fs.appendFileSync(process.env.GITHUB_ENV,
         `ELECTRON_BUILDER_NSIS_DIR=${r.nsisDir}\nELECTRON_BUILDER_NSIS_RESOURCES_DIR=${r.resourcesDir}\n`, 'utf8');
     }
-    process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+    fs.writeFileSync(path.join(path.resolve(target), 'prep.json'), JSON.stringify(r, null, 2), 'utf8');
+    console.log(`Приставки за подпис: ${r.dlls.length} → ${path.join(path.resolve(target), 'prep.json')}`);
   }).catch((e) => { console.error(e && e.message ? e.message : e); process.exit(1); });
 }
 

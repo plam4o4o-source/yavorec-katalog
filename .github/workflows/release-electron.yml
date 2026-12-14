@@ -189,8 +189,10 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: |
           Install-Module -Name TrustedSigning -MinimumVersion 0.5.0 -Force -Repository PSGallery -Scope CurrentUser
-          $prep = node scripts/nsis-signing-prep.js (Join-Path $env:RUNNER_TEMP 'nsis-signed') | ConvertFrom-Json
+          $dir = Join-Path $env:RUNNER_TEMP 'nsis-signed'
+          node scripts/nsis-signing-prep.js $dir
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $prep = Get-Content (Join-Path $dir 'prep.json') -Raw | ConvertFrom-Json
           Write-Host "Приставки за подпис: $($prep.dlls.Count)"
           foreach ($dir in @((Join-Path $prep.nsisDir 'Plugins'), (Join-Path $prep.resourcesDir 'plugins'))) {
             Invoke-TrustedSigning -Endpoint $env:ARTIFACT_SIGNING_ENDPOINT `
