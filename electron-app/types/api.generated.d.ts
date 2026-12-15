@@ -270,6 +270,8 @@ interface InvLibApi {
     ageCheck: IpcMethod<'readers:ageCheck'>;
     /** канал „readers:changeCategory“ */
     changeCategory: IpcMethod<'readers:changeCategory'>;
+    /** канал „readers:categoryPreview“ */
+    categoryPreview: IpcMethod<'readers:categoryPreview'>;
   };
   exportAll: {
     /** канал „exportAll:run“ */

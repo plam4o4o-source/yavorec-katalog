@@ -212,7 +212,8 @@ contextBridge.exposeInMainWorld('api', {
     mzsHeld: invoke('readers:mzsHeld'),
     // Дете, навършило 14 г. — какво ще се промени и самата смяна (v2.4.96, Н2).
     ageCheck: invoke('readers:ageCheck'),
-    changeCategory: invoke('readers:changeCategory')
+    changeCategory: invoke('readers:changeCategory'),
+    categoryPreview: invoke('readers:categoryPreview')
   },
   /* Пълен износ на данните (CSV в ZIP) — handlers/export-all.js. Стои като
      отделна група, а не под `settings`, защото не е настройка, а действие върху
