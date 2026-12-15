@@ -11,6 +11,33 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.97
+
+**BG:** **Падащото меню „Категория“ в картона на читателя вече не заобикаля „Смени категорията“.**
+Дотук то сменяше категорията при „Запиши“ без нито една от проверките на бутона — дете на 9 години
+ставаше „възрастен“, а възрастен ставаше „дете до 14 г.“ без гарант и без съгласие на родител.
+- **От „дете до 14 г.“** — само през „Смени категорията“. Менюто се връща и предлага прозореца
+  (ако детето е навършило 14 г.) или казва първо да се впише датата на раждане. Обработчикът отказва
+  такава смяна и от всеки друг път.
+- **Към „дете до 14 г.“** — само при дата на раждане, по която читателят още няма 14 г., отбелязано
+  съгласие на родител/настойник и вписан гарант.
+- **Между другите категории** — свободно, но преди записа програмата казва разликата в правилата за
+  обслужване и дали читателят държи повече документи, отколкото позволява новата категория. Смяната и
+  разликата остават в одитната следа. Нов канал `readers:categoryPreview`.
+
+Наръчникът (раздел 2.8а) е допълнен.
+
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 723 теста в UTC и 2 723 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 718). Новите тестове са в `test/kategoria-v2496.test.js` (5): обработчикът (от детската, към детската, между другите) и екранът (менюто се връща, въпрос с разликата в правилата, „Отказ“ не записва).
+
+**EN:** **The "Category" drop-down on the reader card no longer bypasses "Change category".** It used
+to change the category on "Save" without any of the checks. Now: from "child under 14" only through
+"Change category" (the drop-down reverts and offers the dialog; the handler refuses it on every path);
+to "child under 14" only with a birth date under 14, parental consent and a guarantor; between other
+categories freely, but the screen first shows the change in loan rules and whether the reader holds
+more items than allowed, and the audit trail records it.
+
+**Tested:** `npm run test:all` — all 8 checks pass: **2,723 tests in UTC and 2,723 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,718). New tests in `test/kategoria-v2496.test.js` (5).
+
 ## v2.4.96
 
 **BG:** **Седем неща, взети от прегледа на новото в Koha 26.05 и 26.11: дете, навършило 14 г.,

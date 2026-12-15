@@ -406,7 +406,7 @@ async function readerForm(id) {
     <fieldset><legend>Регистрация</legend>
       <div class="grid g4">
         ${fld('Читателска карта №', 'card_no', { val: v.card_no || '', hint: 'използва се като баркод' })}
-        ${fld('Категория', 'category', { type: 'select', opts: KATEG, val: v.category, onchange: 'toggleGuarantorFields(this.value)' })}
+        ${fld('Категория', 'category', { type: 'select', opts: KATEG, val: v.category, onchange: 'readerCategoryChange(this)' })}
         ${fld('Дата на записване', 'registered_at', { val: v.registered_at, type: 'date' })}
         ${fld('Пререгистрация', 're_registered_at', { val: v.re_registered_at || '', type: 'date' })}
       </div>
@@ -472,6 +472,8 @@ async function readerForm(id) {
   if (id) {
     const f = $('#readerF');
     f.dataset.id = id;
+    // Категорията при отварянето — виж readerCategoryChange и saveReader (v2.4.96).
+    f.dataset.cat = String(v.category || '');
     // Отпечатъкът на реда към момента на отварянето — виж saveReader по-долу.
     if (r && r._rev) f.dataset.rev = r._rev;
     f.dataset.snapshot = JSON.stringify(formData('#readerF'));
@@ -641,6 +643,34 @@ async function readerFormToAccount(id) {
 }
 window.readerFormToAccount = readerFormToAccount;
 window.readerForm = readerForm;
+/* ПАДАЩОТО МЕНЮ „КАТЕГОРИЯ“ В КАРТОНА (v2.4.96).
+   Детската категория не се сменя оттук — само с „Смени категорията“, който
+   проверява датата на раждане и казва какво става със съгласието, онлайн
+   достъпа, гаранта и писмата (правилото е в обработчика — readers:update
+   отказва; тук се казва веднага и менюто се връща). При нов читател менюто е
+   свободно, както досега. */
+async function readerCategoryChange(sel) {
+  const f = $('#readerF');
+  const orig = f && f.dataset.id ? String(f.dataset.cat || '') : null;
+  if (orig === READER_CHILD_CAT && sel.value !== READER_CHILD_CAT) {
+    sel.value = READER_CHILD_CAT;
+    toggleGuarantorFields(sel.value);
+    const id = Number(f && f.dataset.id);
+    if ($('#age14Note button')) {
+      if (await askConfirm('Категорията на дете се сменя с „Смени категорията“\n\nТам се вижда какво става със съгласието '
+        + 'за личните данни, онлайн достъпа, гаранта и писмата по чл. 43 — от 14 години те са на самия читател. '
+        + 'Да отворя ли прозореца?', { kind: 'ask', title: 'Смяна на категорията', okLabel: 'Отвори „Смени категорията“' })) {
+        readerAge14Dialog(id);
+      }
+    } else {
+      toast('Категорията „' + READER_CHILD_CAT + '“ се сменя с бутона „Смени категорията“, когато по датата на раждане '
+        + 'читателят е навършил 14 години. Впишете датата на раждане, запишете картона и отворете го наново.', 'warn');
+    }
+    return;
+  }
+  toggleGuarantorFields(sel.value);
+}
+window.readerCategoryChange = readerCategoryChange;
 function toggleGuarantorFields(category) {
   const fs = $('#guarantorFs');
   if (fs) fs.style.display = GUARANTOR_CATS.includes(category) ? '' : 'none';
@@ -840,6 +870,21 @@ async function saveReader(id) {
      междувременно от другото работно място. */
   const rf = $('#readerF');
   if (rf && rf.dataset.rev) d._rev = rf.dataset.rev;
+  /* СМЯНА НА КАТЕГОРИЯТА ОТ ПАДАЩОТО МЕНЮ (v2.4.96) — преди записа се казва
+     какво се сменя в правилата за обслужване и дали читателят държи повече
+     документи, отколкото позволява новата категория. */
+  if (id && rf && rf.dataset.cat !== undefined && String(d.category || '') !== String(rf.dataset.cat || '')) {
+    const pv = await call(window.api.readers.categoryPreview({ id, category: String(d.category || '') }));
+    if (pv === null) return;
+    const lines = [(pv.changes.length ? 'Правилата за обслужване се сменят: ' + pv.changes.join('; ') + '.'
+      : 'Правилата за обслужване остават същите.')
+      + ' Вече заетите документи пазят срока си; новите заемания и продълженията са по новите правила.'];
+    if (pv.overLimit) lines.push('Читателят държи ' + pv.openLoans + ' документа — повече от ' + pv.max + ', колкото позволява „'
+      + pv.after + '“. Нови заемания няма да се допускат, докато не върне част от тях.');
+    if (pv.after === READER_CHILD_CAT) lines.push('Писмата по чл. 43 ще се адресират до родителя/настойника (гаранта).');
+    if (!await askConfirm('Смяна на категорията: „' + (pv.before || '—') + '“ → „' + (pv.after || '—') + '“\n\n' + lines.join('\n\n'),
+      { kind: 'warn', title: 'Смяна на категорията', okLabel: 'Запиши' })) return;
+  }
   // readers:create връща id на новия запис — редът му светва след пререндирането
   // (flashRow, v1.69.0). При неуспех call() връща null → без открояване.
   // v2.2.0: прозорецът се затваря САМО при успех — иначе отхвърлен запис

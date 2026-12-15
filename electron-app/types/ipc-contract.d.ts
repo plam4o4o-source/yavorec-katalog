@@ -1464,6 +1464,11 @@ interface IpcContract {
   'readers:exportCsv': { args: []; result: string };
   /** Н2 (v2.4.96): какво ще се промени при смяна на детската категория — преди потвърждението. */
   'readers:ageCheck': { args: [Id]; result: ReaderAge14Info };
+  /** v2.4.96: какво става при смяна на категорията от падащото меню — разликата в правилата и броя заети. */
+  'readers:categoryPreview': {
+    args: [{ id: Id; category: string }];
+    result: { before: string; after: string; changes: string[]; openLoans: number; max: number | null; overLimit: boolean };
+  };
   /** Н2 (v2.4.96): смяна на „дете до 14 г.“ при навършени 14 г. — изреченията за всяко последствие. */
   'readers:changeCategory': {
     args: [ReaderChangeCategoryInput];

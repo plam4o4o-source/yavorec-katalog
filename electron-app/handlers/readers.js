@@ -807,6 +807,71 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
       return id;
     })
   );
+  /* ПАДАЩОТО МЕНЮ „КАТЕГОРИЯ“ НЕ ЗАОБИКАЛЯ „СМЕНИ КАТЕГОРИЯТА“ (v2.4.96).
+     (а) КАКВО СТАВАШЕ ДОТУК. Бутонът „Смени категорията“ (readers:changeCategory)
+         проверява възрастта, иска решение за онлайн достъпа и гаранта и казва
+         всяко последствие — а падащото меню в картона и „Запиши“ сменяха
+         категорията без нищо от това: дете на 9 години ставаше „възрастен“ (и
+         съгласието на родителя оставаше единственото, макар вече да не се
+         иска), а възрастен ставаше „дете до 14 г.“ без гарант и без съгласие на
+         родител.
+     (б) ЗАЩО Е ГРЕШНО. Детската категория решава кой дава съгласието за личните
+         данни (ЗЗЛД/ОРЗД — родителят до 14 г.), до кого отиват писмата по чл. 43
+         и за кого са правилата за обслужване. Тази граница не бива да се
+         прескача с едно падащо меню.
+     (в) ЗАЩО ТОЧНО ТАКА. Правилото е тук, за всеки път към readers:update:
+         • ОТ „дете до 14 г.“ — само през „Смени категорията“ (там са проверките);
+         • КЪМ „дете до 14 г.“ — само при дата на раждане, по която читателят
+           още няма 14 г., отбелязано съгласие на родител/настойник и вписан
+           гарант;
+         • между другите категории — свободно, но разликата в правилата влиза в
+           реда на одитната следа, а екранът я показва преди записа
+           (readers:categoryPreview). */
+  function checkCategoryChange(db, prev, payload) {
+    const before = String(prev.category || '').trim();
+    const after = String(payload.category || '').trim();
+    if (before === after) return null;
+    if (before === CHILD_CATEGORY) {
+      throw new Error('Категорията „' + CHILD_CATEGORY + '“ не се сменя от падащото меню. Ползвайте бутона „Смени '
+        + 'категорията“ в картона — той проверява датата на раждане и казва какво става със съгласието, онлайн '
+        + 'достъпа, гаранта и писмата. Нищо не е записано.');
+    }
+    if (after === CHILD_CATEGORY) {
+      const age = readerAge14(Object.assign({}, payload, { category: CHILD_CATEGORY, status: '', name: '' }), today());
+      if (age === 'nobirth') {
+        throw new Error('За категория „' + CHILD_CATEGORY + '“ впишете датата на раждане — по нея се вижда, че читателят '
+          + 'наистина е под 14 години. Нищо не е записано.');
+      }
+      if (age === 'turned') {
+        throw new Error('По датата на раждане читателят вече е навършил 14 години — категория „' + CHILD_CATEGORY
+          + '“ не е за него. Проверете датата. Нищо не е записано.');
+      }
+      if (!payload.parent_consent) {
+        throw new Error('За категория „' + CHILD_CATEGORY + '“ отбележете съгласието на родител/настойник — за дете под '
+          + '14 години то се дава от родителя. Нищо не е записано.');
+      }
+      if (!String(payload.guarantor_name || '').trim()) {
+        throw new Error('За категория „' + CHILD_CATEGORY + '“ впишете родител/настойник (гарант). Нищо не е записано.');
+      }
+    }
+    return { before, after, changes: ruleChanges(effectiveRule(db, before || null), effectiveRule(db, after || null)) };
+  }
+  /* Какво ще стане при смяна на категорията от падащото меню — преди записа (екранът го пита). */
+  ipcMain.handle('readers:categoryPreview', /** @param {unknown} e @param {IpcArg<'readers:categoryPreview'>} arg @returns {IpcReply<'readers:categoryPreview'>} */ (e, arg) =>
+    run(() => {
+      const db = getDb();
+      const a = arg || /** @type {any} */ ({});
+      const prev = db.prepare('SELECT * FROM readers WHERE id = ?').get(a.id);
+      if (!prev) throw new Error('Читателят не е намерен — вероятно е изтрит от друго работно място.');
+      const before = String(prev.category || '').trim();
+      const after = String(a.category || '').trim();
+      const rule = effectiveRule(db, after || null);
+      const openLoans = db.prepare('SELECT COUNT(*) AS n FROM loans WHERE reader_id = ? AND date_in IS NULL').get(prev.id).n;
+      const max = Number(rule.max_books) > 0 ? Number(rule.max_books) : null;
+      return { before, after, changes: ruleChanges(effectiveRule(db, before || null), rule), openLoans, max,
+        overLimit: max != null && openLoans > max };
+    })
+  );
   ipcMain.handle('readers:update', /** @param {unknown} e @param {IpcArg<'readers:update'>} r @returns {IpcReply<'readers:update'>} */ (e, r) =>
     run(() => {
       const db = getDb();
@@ -825,6 +890,7 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
       assertUnchanged(prev, r._rev, READER_FIELDS, 'Читателят е променен');
       const egnWarn = checkEgn(r, prev);   // Ч11 (v2.4.71) — само промененото ЕГН
       const payload = readerPayload(r, prev);
+      const catChange = checkCategoryChange(db, prev, payload);   // v2.4.96 — виж бележката горе
       preparePiiForWrite(payload, prev);
       db.transaction(() => {
         db.prepare(`UPDATE readers SET ${READER_FIELDS.map(f => f + '=@' + f).join(',')} WHERE id=@id`)
@@ -848,6 +914,8 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
       // тя се пази с експорт в CSV и не бива да удвоява най-чувствителните лични данни.
       const diff = diffFields(prev, payload, READER_FIELDS.filter(f => f !== 'egn' && f !== 'id_card_no'));
       logAudit('Редакция на читател', 'карта ' + (r.card_no || '') + ' — ' + r.name
+        + (catChange ? '; категория „' + (catChange.before || '—') + '“ → „' + (catChange.after || '—') + '“'
+          + (catChange.changes.length ? ' (правила: ' + catChange.changes.join('; ') + ')' : ' (правилата остават същите)') : '')
         + (egnWarn ? '; ВНИМАНИЕ: ЕГН с ' + egnWarn + ' — записано по потвърждение на библиотекаря' : ''), diff);
       /* v2.4.76: името, картата, категорията или състоянието влизат в снимката
          за мобилното приложение — само при активиран онлайн достъп (main.js). */
