@@ -724,6 +724,40 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
             + 'картона носи сгрешения номер и въведете свободен номер.'));
     }
   }
+  /* ПРЕДЛОЖЕНИЯТ НОМЕР, ЗАЕТ МЕЖДУВРЕМЕННО, СЕ ЗАМЕНЯ СЪС СЛЕДВАЩИЯ СВОБОДЕН (v2.4.96).
+     (а) КАКВО СТАВАШЕ ДОТУК. При два компютъра към една база и двамата отварят
+         „Нов документ“ с № 512. Който запише втори, получаваше отказ от
+         assertInvNumberFree: „Затворете и отворете формата отново“ — тоест да
+         въведе книгата наново, макар че номерът изобщо не беше негов избор, а
+         предложение на програмата.
+     (б) ЗАЩО ТАКА. Щом номерът е ПРЕДЛОЖЕНИЕ на програмата (формата го
+         отбелязва с inv_auto === true само ако човекът не го е пипал), няма
+         какво да се решава: следващият свободен е точно това, което формата би
+         предложила при повторно отваряне. Номер, въведен НА РЪКА, остава с
+         отказа — там човекът е избрал конкретен номер (продължение на стара
+         книга, поправка) и тихата му подмяна би била грешка.
+     (в) ЗАЩО ТУК. Проверката е вътре в същата .immediate() транзакция като
+         INSERT-а — между избора на номера и записа никой не може да го вземе.
+         Започва се от брояча (settings.next_inv_number), а не от № + 1, за да
+         не се пробие дупка, и се прескачат заетите (както insertCopies).
+     Връща { from, to, takenBy, message } или null, когато нищо не е сменено. */
+  function takeNextFreeIfAutoTaken(db, payload, b) {
+    if (!b || b.inv_auto !== true || payload.inv_number == null) return null;
+    const holder = db.prepare('SELECT title FROM books WHERE inv_number = ? LIMIT 1');
+    const other = holder.get(payload.inv_number);
+    if (!other) return null;
+    const s = db.prepare('SELECT next_inv_number FROM settings WHERE id = 1').get() || {};
+    let next = Math.max(parseInt(s.next_inv_number, 10) || 1, payload.inv_number + 1);
+    while (holder.get(next)) next++;
+    const from = payload.inv_number;
+    payload.inv_number = next;
+    return {
+      from, to: next, takenBy: other.title || 'без заглавие',
+      message: 'Инв. № ' + from + ' междувременно беше зает от друго работно място („' + (other.title || 'без заглавие')
+        + '“). Книгата е вписана под следващия свободен номер — инв. № ' + next + '. '
+        + 'Ако вече сте написали ' + from + ' върху книгата, поправете го на ' + next + '.'
+    };
+  }
   /* ПРЕСКОЧЕНИЯТ НОМЕР ВЕЧЕ ОСТАВЯ СЛЕДА (v2.4.57).
      Дотук ръчно въведен инвентарен номер, по-голям от следващия по ред, просто
      избутваше брояча напред: `if (inv >= next) next = inv + 1` — без дума, без
@@ -1121,6 +1155,7 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
             + 'наистина напуска фонда, съставете акт — така отчисляването получава дата, причина и ред '
             + 'в КДБФ Приложение № 3.');
         }
+        const invReassigned = takeNextFreeIfAutoTaken(db, payload, b);
         assertUniqueBarcode(db, payload.barcode, payload.inv_number, null);
         assertInvNumberFree(db, payload.inv_number, null);
         const info = db.prepare(`
@@ -1149,8 +1184,10 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
               : invGap.skipped + ' номера: от ' + invGap.from + ' до ' + invGap.to)
             + ' — въведени на ръка, без документ по тях');
         }
-        logAudit('Нов документ', 'инв. № ' + (payload.inv_number ?? '—') + ' — ' + b.title);
-        return { id, invGap, dateWarning: registerDateWarning(payload.register_date),
+        logAudit('Нов документ', 'инв. № ' + (payload.inv_number ?? '—') + ' — ' + b.title
+          + (invReassigned ? ' (предложеният инв. № ' + invReassigned.from + ' беше зает междувременно от „'
+            + invReassigned.takenBy + '“ — взет е следващият свободен)' : ''));
+        return { id, invGap, invReassigned, invNumber: payload.inv_number, dateWarning: registerDateWarning(payload.register_date),
           acqWarning: noBatchWarning(payload), kindWarning: noKindWarning(db, payload),
           isbnDuplicate: b.copied_from != null && b.copied_from !== '' ? null : sameIsbn(db, payload.isbn, id) };
       });
@@ -1158,7 +1195,7 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
     });
     if (!res.ok) return res;
     const catalogWarning = afterBookWritten('нов документ инв. № '
-      + (book && book.inv_number != null && book.inv_number !== '' ? book.inv_number : '—'));
+      + (res.data.invNumber != null ? res.data.invNumber : '—'));
     /* Търсенето на предложения е СЛЕД транзакцията и никога не проваля
        вписването: документът вече е в инвентарната книга и отказ тук би върнал
        „грешка“ за успешно вписан документ — най-лошото възможно съобщение.
@@ -1173,7 +1210,10 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
       logAudit('Предложение за покупка', 'проверката дали някой е поискал „' + ((book && book.title) || '')
         + '“ не можа да се направи: ' + err.message);
     }
-    return { ok: true, data: res.data.id, invGap: res.data.invGap, dateWarning: res.data.dateWarning,
+    return { ok: true, data: res.data.id, invGap: res.data.invGap,
+      invReassigned: res.data.invReassigned ? { from: res.data.invReassigned.from, to: res.data.invReassigned.to,
+        message: res.data.invReassigned.message } : null,
+      dateWarning: res.data.dateWarning,
       acqWarning: res.data.acqWarning, kindWarning: res.data.kindWarning, isbnDuplicate: res.data.isbnDuplicate,
       suggestions, catalogWarning };
   });

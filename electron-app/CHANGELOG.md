@@ -92,6 +92,13 @@ v2.4.96 или при празна лента). Разпечатката зав�
 Екранният четец го чете „Покажи паролата“/„Скрий паролата“, работи с клавиатура, не изпраща формата,
 а паролата се скрива отново при затваряне на прозореца. Контрастът е проверен във всички стилове.
 
+**Инвентарният номер при два компютъра.** Ако двама отворят „Нов документ“ едновременно, формите
+предлагат един и същ номер. Който запише втори, вече не получава отказ: щом номерът е непипнатото
+предложение на програмата, книгата се вписва под **следващия свободен номер** (без дупка в
+поредицата) и прозорец казва новия номер — с напомняне да се поправи, ако е написан върху книгата.
+Важи и за „Запиши и нов“ и „+ Още екземпляр“. Ръчно въведен зает номер продължава да се отказва.
+В дневника остава кой номер е бил предложен и кой е взет.
+
 **Сайт на разработчика.** „Настройки“ → „Помощ и обратна връзка“ показва под сайта на програмата
 и **сайта на разработчика — phdigital.eu**. Натам водят и знакът на разработчика под картата и в
 лявата лента. Отваря се в браузъра на компютъра. Пропуска се само точно този адрес, както при
@@ -109,8 +116,8 @@ Foundation (безплатен за проекти с отворен код; к�
 категорията“ (правилата, онлайн достъпа, съгласието и гаранта). За дете, навършило 14 г., ползвайте
 бутона „Смени категорията“.
 
-**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 686 теста в UTC и 2 686 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в девет файла `test/*-v2496.test.js` —
-по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа и връзката към сайта на разработчика. Схемата е 20.
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 691 теста в UTC и 2 691 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в десет файла `test/*-v2496.test.js` —
+по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа, връзката към сайта на разработчика и инвентарния номер при два компютъра. Схемата е 20.
 
 **EN:** **Seven things taken from a review of what is new in Koha 26.05 and 26.11: a child who has
 turned 14, a cash report for the day, a register of reminders (and a reminder in the app),
@@ -156,6 +163,10 @@ GDPR, euro); Koha bug numbers are given for reference.
 - **Show password** (Koha 26.05 bug 24949): an eye button on every password field, keyboard and
   screen-reader friendly; the password is hidden again when the dialog closes.
 
+- **Inventory number on two computers:** when two people open "New document" at once, the second
+  save no longer fails. If the number was the program's untouched suggestion, the book gets the
+  **next free number** (no gap) and a dialog says so, with a reminder to correct the number written
+  in the book. A taken number typed by hand is still refused. The audit log records both numbers.
 - **Developer website:** Settings → "Help and feedback" now links to **phdigital.eu**, and so does
   the developer mark there and in the side bar. It opens in the system browser. Only that exact
   address is allowed through, as with invlib.com.
@@ -168,7 +179,7 @@ GDPR, euro); Koha bug numbers are given for reference.
 **Still open:** the "Category" drop-down on the reader card still changes the category without the
 "Change category" checks — use the button for a child who has turned 14.
 
-**Tested:** `npm run test:all` — all 8 checks pass: **2,686 tests in UTC and 2,686 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in nine `test/*-v2496.test.js` files. Schema 20.
+**Tested:** `npm run test:all` — all 8 checks pass: **2,691 tests in UTC and 2,691 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in ten `test/*-v2496.test.js` files. Schema 20.
 
 ## v2.4.95
 

@@ -1123,7 +1123,10 @@ interface IpcContract {
   /** `data` е id на новия ред; предупрежденията и предложенията стоят ДО него (`extra`). */
   'books:create': {
     extra: {
-      invGap: BookInvGapNotice | null; dateWarning: string | null; acqWarning: string | null;
+      invGap: BookInvGapNotice | null;
+      /** Предложеният номер е бил зает междувременно и е взет следващият свободен (само при inv_auto). */
+      invReassigned: { from: number; to: number; message: string } | null;
+      dateWarning: string | null; acqWarning: string | null;
       kindWarning: string | null; isbnDuplicate: BookIsbnMatch | null; catalogWarning: string | null;
       /** Отворените предложения за покупка на същото заглавие (handlers/suggestions.js). */
       suggestions: Array<{ id: number; date: string | null; title: string; author: string | null; reader_id: number | null;
@@ -1131,7 +1134,10 @@ interface IpcContract {
     };
     args: [BookInput & {
       /** Инвентарният номер на оригинала при „+ Още екземпляр“ — тогава не се предупреждава за ISBN. */
-      copied_from?: Id | null }];
+      copied_from?: Id | null;
+      /** true само когато инвентарният номер е предложението на програмата, непипнато от човека —
+       *  тогава зает номер се заменя със следващия свободен вместо отказ (v2.4.96). */
+      inv_auto?: boolean }];
     result: number;
   };
   'books:deaccessionedWithoutAct': {

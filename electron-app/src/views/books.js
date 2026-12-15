@@ -760,6 +760,14 @@ async function bookForm(id, presetAcqId, prefill) {
   if (id && qn) $('#bookF').dataset.qkeys = qn.notes.map(n => n.key).join(' ');
   // Отпечатъкът на реда към момента на отварянето — виж saveBook по-долу.
   if (id && b && b._rev) $('#bookF').dataset.rev = b._rev;
+  /* ПРЕДЛОЖЕНИЯТ ИНВЕНТАРЕН НОМЕР (v2.4.96). Помни се кой номер е дала програмата
+     (следващия по ред — при „Нов документ“, „Запиши и нов“ и „+ Още екземпляр“),
+     за да може saveBook да каже на обработчика „този номер не е избран от човека“.
+     Тогава, ако друго работно място го е взело междувременно, books:create дава
+     следващия свободен вместо отказ (виж takeNextFreeIfAutoTaken). Номер, данни
+     от другаде (prefill без _invAuto) или пипнато поле — без отбелязване. */
+  const invSuggested = !id && (prefill ? prefill._invAuto === true : nextInv !== '');
+  if (invSuggested && v.inv_number !== '' && v.inv_number != null) $('#bookF').dataset.invAuto = String(v.inv_number);
   /* КОЙ СОЧИ КЪМ ТАЗИ КНИГА (v2.4.69, находка Л6 от пълния тест). Връзките в
      краезнанието се виждаха само в едната посока: запис в летописа или персоналия
      сочи към книгата, а картонът на книгата мълчеше — краеведът нямаше как да
@@ -846,10 +854,11 @@ async function bookCopyForm(id) {
   if (!src) return;
   const s = await call(window.api.settings.get());
   /* Копието носи и „копирано от“ — поле само на формата (books:create го приема). */
-  const v = /** @type {Omit<Partial<typeof src>, 'inv_number'> & { inv_number?: number | '', copied_from?: number | null }} */ (Object.assign({}, src));
+  const v = /** @type {Omit<Partial<typeof src>, 'inv_number'> & { inv_number?: number | '', copied_from?: number | null, _invAuto?: boolean }} */ (Object.assign({}, src));
   delete v.id;
   v.copied_from = src.inv_number;
   v.inv_number = (s && s.next_inv_number) || '';
+  v._invAuto = true;   // предложеният номер (v2.4.96) — виж bookForm, dataset.invAuto
   v.barcode = '';
   v.description = '';
   v.status = 'наличен';
@@ -1284,6 +1293,8 @@ async function saveBook(id, andNew) {
      формата, за да преживее преизчертаванията ѝ. */
   const bf = $('#bookF');
   if (bf && bf.dataset.rev) d._rev = bf.dataset.rev;
+  // Само ако номерът е непипнатото предложение на програмата (виж bookForm, dataset.invAuto).
+  if (!id && bf && bf.dataset.invAuto && String(d.inv_number) === bf.dataset.invAuto) d.inv_auto = true;
   // books:create връща id на новия запис — пази се, за да светне редът му след
   // пререндирането (flashRow, v1.69.0). При неуспех call() връща null → без открояване.
   // v2.2.0: формата се затваря САМО при успех (модел от saveAcq/saveAct/savePayment).
@@ -1339,7 +1350,7 @@ async function saveBook(id, andNew) {
     await bookForm(null, carry.acquisition_id || null, Object.assign({
       inv_number: (SETTINGS_CACHE && SETTINGS_CACHE.next_inv_number) || '', status: 'наличен', language: 'български',
       department: 'за възрастни', register_date: today()
-    }, carry, { title: '', author: '', isbn: '', barcode: '', pages: '', subtitle: '', volume: '', year: '', _carry: true }));
+    }, carry, { title: '', author: '', isbn: '', barcode: '', pages: '', subtitle: '', volume: '', year: '', _carry: true, _invAuto: true }));
   }
 }
 window.saveBook = saveBook;
@@ -1349,6 +1360,13 @@ window.saveBook = saveBook;
 /** @param {IpcExtra<'books:create'>} res — полетата ДО data в отговора на books:create @param {Id} bookId */
 async function bookAftermath(res, bookId) {
   if (res.catalogWarning) toast(res.catalogWarning, 'warn');
+  /* Номерът е сменен при записа (v2.4.96) — най-важното от всички сведения, защото
+     номерът може вече да е написан върху книгата. Затова е въпрос-прозорец, който
+     не изчезва сам, а не известие за 6 секунди. */
+  if (res.invReassigned) {
+    await askConfirm('Инвентарният номер е сменен\n\n' + res.invReassigned.message,
+      { kind: 'warn', okLabel: 'Разбрах', cancelLabel: 'Затвори' });
+  }
   if (res.invGap) toast(res.invGap.message, 'warn');
   /* Дата на вписване в бъдещето (v2.4.61) — най-често сгрешена година. Документът
      е вписан, но до тази дата не влиза в КДБФ и в годишния отчет; вижда се само
