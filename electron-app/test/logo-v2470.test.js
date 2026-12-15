@@ -30,11 +30,13 @@ test('знакът е PNG с прозрачен фон — в програмат
 test('знакът стои до авторството: „Настройки“, наръчникът, README', () => {
   /* По искане на автора: v2.4.79 махна от страничната лента реда „Създадено от …“
      (остава само в „Настройки“ като „Създадено от Пламен Христов“), а v2.4.80 върна
-     в лентата знака — без реда с името. Променено нарочно. */
+     в лентата знака — без реда с името. Променено нарочно.
+     v2.4.96 (по искане на автора): и двата знака са връзка към сайта на
+     разработчика (phdigital.eu) — виж razrabotchik-link-v2496.test.js. */
   const index = read(APP_DIR, 'src', 'index.html');
-  assert.match(index, /<div class="railFoot">[\s\S]*?<img class="devLogo" src="assets\/dev-logo\.png" alt="Пламен Христов"[^>]*>\s*<\/div>/, 'знакът е в дъното на лентата');
+  assert.match(index, /<div class="railFoot">[\s\S]*?<a class="devLogoLink" href="https:\/\/phdigital\.eu\/"[^>]*><img class="devLogo" src="assets\/dev-logo\.png" alt="Пламен Христов[^"]*"[^>]*><\/a>\s*<\/div>/, 'знакът е в дъното на лентата и води към сайта на разработчика');
   assert.doesNotMatch(index, /id="appCredit"|Създадено от|Пачо/, 'лентата е без реда с авторството');
-  assert.match(read(APP_DIR, 'src', 'views', 'settings.js'), /<div class="devCredit"><img src="assets\/dev-logo\.png" alt="Пламен Христов">[\s\S]{0,200}APP_CREDIT_TEXT/);
+  assert.match(read(APP_DIR, 'src', 'views', 'settings.js'), /<div class="devCredit"><a href="\$\{esc\(DEV_AUTHOR_URL\)\}"[^>]*>\s*<img src="assets\/dev-logo\.png" alt="Пламен Христов[^"]*"><\/a>[\s\S]{0,200}APP_CREDIT_TEXT/);
   const badge = read(APP_DIR, 'src', 'views', 'employee-badge.js');
   assert.match(badge, /APP_CREDIT_TEXT = 'Създадено от Пламен Христов · GPL-3\.0-or-later © '/);
   assert.doesNotMatch(badge + read(APP_DIR, 'src', 'views', 'settings.js'), /Пачо/, 'в програмата — без прякора');

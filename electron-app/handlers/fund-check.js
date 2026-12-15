@@ -31,10 +31,129 @@
    Пуска се при отваряне на „Проверка на данните“, показва се на таблото, когато
    има разминаване, и се вписва в одитната следа, когато проверката се прави. */
 const F = require('../db/fund-sql');
+const { localDate } = require('../local-date');
+
+/* БЕЛЕЖКИ ЗА КАЧЕСТВОТО НА ЕДИН ЗАПИС (v2.4.96, Н9 — идеята е от Koha 26.11,
+   bug 43025: предупреждения за качеството на записа направо в него).
+   =====================================================================
+   (а) КАКВО СТАВАШЕ ДОТУК. „Проверка на данните“ гледаше ЦЕЛИЯ фонд и казваше
+       числа („3 документа са вписани без партида“); картонът на самата книга
+       мълчеше. Библиотекарката отваря инв. № 412, за да поправи заглавието, и
+       не научава, че същият запис е без УДК, с цена 0 и с латинско „B“ в
+       авторския знак — макар програмата да го „знае“. Научава го месеци
+       по-късно, от общото число, и трябва да търси кой точно е.
+   (б) ЗАЩО Е ЛОШО. Инвентарната книга е официалният регистър по Наредба № 3
+       (чл. 16, ал. 1 — цена и сигнатура са реквизити на вписването): празната
+       цена изпада от стойността на фонда в КДБФ, книга без партида е в Част № 2
+       и я няма в Част № 1 (чл. 14), бъдеща дата на вписване вади документа от
+       годишния отчет, а латинско „В“ в сигнатурата нарежда книгата на друго
+       място на рафта и я крие от търсенето — на вид е същата буква. Най-евтиният
+       момент да се поправи всичко това е, когато записът и така е отворен.
+   (в) ЗАЩО ТОЧНО ТАКА. Правилата живеят ТУК, в една функция за един запис, и
+       общата проверка („Проверка на данните“ → находките „nobatch“ и
+       „records“ по-долу) вика СЪЩАТА функция за всеки ред, вместо да пази свое
+       копие на условията — точно разпадането, срещу което е писан целият този
+       модул (виж заглавната бележка и db/fund-sql.js). Картонът получава
+       бележките през канала fund:recordNotes; нищо не се поправя само.
+   Правилата (key → кога):
+     udk      — няма УДК;
+     price    — цената е 0 или празна, ОСВЕН ако документът е от партида
+                „дарение“ с ИЗРИЧНО обявена стойност 0 (acquisitions.sum = 0;
+                NULL значи „не е обявена“ — миграцията, която ги различи, е
+                описана в db/schema.sql). Изричната нула е решение на дарителя
+                и на комисията, не пропуск;
+     mark     — има автор и УДК, а авторският знак е празен (тогава сигнатурата
+                по общото правило effectiveCallNumber е непълна);
+     latin_cn / latin_mark — латинска буква в сигнатурата / авторския знак,
+                когато полето смесва кирилица и латиница или записът е на
+                кирилица (фамилията/заглавието започват с кирилска буква). Книга
+                на английски със знак „T 93“ НЕ е грешка — затова не е „всяка
+                латинска буква“;
+     baddate  — датата на вписване не се разпознава (същото условие BAD_DATE
+                от db/fund-sql.js, изчислено в заявката — не второ копие тук);
+     future   — датата на вписване е след днешната (местна дата, не UTC);
+     nobatch  — без партида в КДБФ.
+   ОТЧИСЛЕНИТЕ получават само baddate, future и nobatch. Отчисленият документ е
+   извън рафта и извън стойността на фонда — неговите цена, УДК и сигнатура вече
+   са СНИМАНИ в акта (deaccession_items, чл. 35, ал. 2) и поправка в картона не
+   променя нищо в подписаното; да се иска „впишете УДК“ за книга, предадена за
+   вторични суровини, е шум. Но датата на вписване и партидата остават в КДБФ за
+   годината на постъпването (Част № 1 и Част № 2 се печатат и за минали години),
+   тоест там грешката е жива и след отчисляването. */
+const RECORD_NOTE_COLS = `b.id, b.inv_number, b.title, b.author, b.udk, b.call_number, b.author_mark,
+  b.price, b.register_date, b.status, b.acquisition_id, a.how AS acq_how, a.sum AS acq_sum,
+  CASE WHEN ${F.BAD_DATE} THEN 1 ELSE 0 END AS bad_date`;
+const RECORD_NOTE_FROM = 'FROM books b LEFT JOIN acquisitions a ON a.id = b.acquisition_id';
+const CYR = /[Ѐ-ӿ]/;
+const LAT = /[A-Za-z]/;
+const bgDay = (iso) => String(iso).slice(0, 10).split('-').reverse().join('.');
+/** @param {any} b ред с колоните RECORD_NOTE_COLS @param {string} today ISO дата (местна)
+    @returns {RecordQualityNote[]} */
+function recordQualityNotes(b, today) {
+  /** @type {RecordQualityNote[]} */
+  const out = [];
+  const s = (x) => String(x == null ? '' : x).trim();
+  const deacc = b.status === 'отчислен';
+  if (!deacc) {
+    if (!s(b.udk)) {
+      out.push({ key: 'udk', level: 'бележка', field: 'udk', text: 'Няма УДК.',
+        todo: 'Впишете УДК (бутонът „Избери…“ до полето) — без него документът не влиза в разпределението '
+          + 'по отрасли и сигнатурата на рафта остава непълна.' });
+    }
+    const price = Number(b.price);
+    const declaredZeroGift = b.acq_how === 'дарение' && b.acq_sum != null && Number(b.acq_sum) === 0;
+    if ((b.price == null || !Number.isFinite(price) || price === 0) && !declaredZeroGift) {
+      out.push({ key: 'price', level: 'бележка', field: 'price', text: 'Няма цена (0,00 €).',
+        todo: b.acq_how === 'дарение'
+          ? 'Документът е от дарение, за което не е обявена стойност 0. Впишете стойността от дарителския акт; '
+            + 'ако дарителят не е обявил стойност, комисията я оценява (чл. 3, ал. 2). Ако дарението наистина е '
+            + 'с обявена стойност 0, впишете 0 в „Обявена стойност“ на партидата — тогава бележката отпада.'
+          : 'Впишете цената от първичния документ (фактура, акт). Без нея документът не носи стойност в КДБФ '
+            + 'и в инвентарната книга, а при изгубване няма от какво да се изчисли обезщетението.' });
+    }
+    if (s(b.author) && s(b.udk) && !s(b.author_mark)) {
+      out.push({ key: 'mark', level: 'бележка', field: 'author_mark', text: 'Няма авторски знак.',
+        todo: 'Натиснете „Предложи“ до полето „Авторски знак“ — знакът се взима по фамилията от таблицата. '
+          + 'Без него сигнатурата е само УДК и книгата няма точно място на рафта.' });
+    }
+    const basis = s(b.author) || s(b.title);
+    const cyrRecord = CYR.test(basis.replace(/^[^\p{L}]+/u, '').charAt(0));
+    for (const [key, field, label] of /** @type {Array<['latin_cn' | 'latin_mark', string, string]>} */ (
+      [['latin_cn', 'call_number', 'сигнатурата'], ['latin_mark', 'author_mark', 'авторския знак']])) {
+      const v = s(b[field]);
+      if (!v || !LAT.test(v) || !(CYR.test(v) || cyrRecord)) continue;
+      const letters = Array.from(new Set(v.match(/[A-Za-z]/g) || [])).join(', ');
+      out.push({ key, level: 'бележка', field, text: 'Буква на латиница в ' + label + ' „' + v + '“: ' + letters + '.',
+        todo: 'Изтрийте ' + (letters.length > 1 ? 'буквите' : 'буквата') + ' и ' + (letters.length > 1 ? 'ги' : 'я')
+          + ' напишете отново на кирилица (клавиатурата на БГ). На вид са еднакви, но подредбата на рафта '
+          + 'и търсенето различават латинско „B“ от кирилско „В“.' });
+    }
+  }
+  if (Number(b.bad_date)) {
+    out.push({ key: 'baddate', level: 'важно', field: 'register_date',
+      text: 'Датата на вписване не се разпознава' + (s(b.register_date) ? ' („' + s(b.register_date) + '“)' : ' (празна)') + '.',
+      todo: 'Впишете датата, на която документът е вписан в инвентарната книга. Без нея той не съществува '
+        + 'в Книгата за движение на фонда и в годишния отчет (чл. 16, ал. 2).' });
+  } else if (s(b.register_date).slice(0, 10) > today) {
+    out.push({ key: 'future', level: 'важно', field: 'register_date',
+      text: 'Датата на вписване (' + bgDay(b.register_date) + ') е в бъдещето.',
+      todo: 'Най-често е сгрешена година. Поправете „Дата на вписване“ — до тази дата документът не влиза '
+        + 'в КДБФ и в годишния отчет.' });
+  }
+  if (b.acquisition_id == null) {
+    out.push({ key: 'nobatch', level: 'бележка', field: 'acquisition_id', text: 'Без партида в КДБФ.',
+      todo: 'Изберете партидата в „Партида в КДБФ“ (или я заведете от „Постъпления“). Без нея документът е '
+        + 'в Част № 2, а липсва от Част № 1 (чл. 14) — двете части се разминават точно с него.' });
+  }
+  return out;
+}
 
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerFundCheckHandlers(ipcMain, deps) {
   const { getDb, run, logAudit, yearOf } = deps;
+  /* „Днес“ — местната дата. main.js не подава today() на този модул (досега не
+     му трябваше), затова се пада на local-date.js; тестовете подават свой. */
+  const todayIso = () => (typeof deps.today === 'function' ? String(deps.today()) : localDate());
 
   const money = require('../db/fund-sql').toCents; // едно закръгляне (v2.4.67)
 
@@ -64,7 +183,8 @@ module.exports = function registerFundCheckHandlers(ipcMain, deps) {
       WHERE d.year = ? AND ${F.ACT_LIVE}`).get(String(y));
   }
 
-  function runChecks(db, year) {
+  /** @param {any} db @param {unknown} year @param {{ records?: boolean }} [opts] */
+  function runChecks(db, year, opts) {
     const y = Number(year || yearOf());
     const out = [];
     const add = (o) => out.push(o);
@@ -209,10 +329,19 @@ module.exports = function registerFundCheckHandlers(ipcMain, deps) {
       });
     }
 
-    /* --- 4. Част № 1 срещу Част № 2 ------------------------------------- */
-    const noBatch = db.prepare(`SELECT COALESCE(SUM(${F.QTY_JOIN}),0) AS n
-      ${F.FROM_BOOKS_INV} WHERE b.acquisition_id IS NULL
-        AND b.register_date BETWEEN ? AND ?`).get(y + '-01-01', y + '-12-31');
+    /* --- 4. Част № 1 срещу Част № 2 -------------------------------------
+       От v2.4.96 (Н9) „без партида“ се решава от recordQualityNotes() — СЪЩОТО
+       правило, което картонът показва за един запис; тук само се събират
+       бройките на документите, вписани през годината. Дотук условието беше
+       отделно копие в SQL — второ място, на което то можеше да се размине с
+       картона. */
+    const today = todayIso();
+    const noBatch = { n: 0 };
+    for (const r of db.prepare(`SELECT ${RECORD_NOTE_COLS}, ${F.QTY_JOIN} AS qty ${RECORD_NOTE_FROM}
+        LEFT JOIN inventory inv ON inv.book_id = b.id
+        WHERE b.register_date BETWEEN ? AND ?`).all(y + '-01-01', y + '-12-31')) {
+      if (recordQualityNotes(r, today).some(n => n.key === 'nobatch')) noBatch.n += Number(r.qty) || 0;
+    }
     if (noBatch.n) {
       add({
         key: 'nobatch',
@@ -225,15 +354,62 @@ module.exports = function registerFundCheckHandlers(ipcMain, deps) {
       });
     }
 
+    /* --- 5. Бележките за качеството на записите (v2.4.96, Н9) -------------
+       Същата функция като в картона на книгата, пусната за всеки запис. Само
+       когато се иска изрично (fund:checkLogged — екранът „Проверка на
+       данните“): таблото вика fund:check при всяко отваряне и показва само
+       находките над „бележка“, тоест обхождането на целия фонд там би било
+       платено и изхвърлено. Нивото е „бележка“ — това са пропуски в описанието,
+       не разминаване в числата, и не бива да вдигат тревога на таблото. */
+    if (opts && opts.records) {
+      const LABEL = { udk: 'без УДК', price: 'без цена', mark: 'без авторски знак',
+        latin_cn: 'с латиница в сигнатурата', latin_mark: 'с латиница в авторския знак',
+        baddate: 'с неразпозната дата на вписване', future: 'с дата на вписване в бъдещето', nobatch: 'без партида' };
+      /** @type {Record<string, Array<number | string>>} */
+      const by = {};
+      let rows = 0;
+      for (const r of db.prepare(`SELECT ${RECORD_NOTE_COLS} ${RECORD_NOTE_FROM} ORDER BY b.inv_number, b.id`).all()) {
+        const notes = recordQualityNotes(r, today);
+        if (!notes.length) continue;
+        rows++;
+        for (const n of notes) (by[n.key] = by[n.key] || []).push(r.inv_number ?? ('id ' + r.id));
+      }
+      if (rows) {
+        const parts = Object.keys(LABEL).filter(k => by[k]).map(k => {
+          const list = by[k] || [];
+          return LABEL[k] + ' — ' + list.length + ' (инв. № ' + list.slice(0, 8).join(', ')
+            + (list.length > 8 ? ' и още ' + (list.length - 8) : '') + ')';
+        });
+        add({
+          key: 'records',
+          level: 'бележка',
+          title: rows + (rows === 1 ? ' запис има бележки' : ' записа имат бележки') + ' за качеството на описанието',
+          why: 'Записи ' + parts.join('; ') + '. Това са същите бележки, които стоят най-отгоре в картона на всяка книга.',
+          todo: 'Отворете документа от „Книги“ или „Инвентарна книга“ — в картона отгоре пише какво точно липсва '
+            + 'и какво да се направи. Нищо не се поправя само.'
+        });
+      }
+    }
+
     return { year: y, findings: out, ok: out.every(f => f.level === 'бележка') };
   }
+
+  /* Бележките за един запис — за лентата най-отгоре в картона (Н9). Непознат
+     id → празен списък и `found: false`: картонът тогава просто не показва лента. */
+  function recordNotes(db, id) {
+    const r = db.prepare(`SELECT ${RECORD_NOTE_COLS} ${RECORD_NOTE_FROM} WHERE b.id = ?`).get(id);
+    if (!r) return { id: Number(id), found: false, deaccessioned: false, notes: [] };
+    return { id: r.id, found: true, deaccessioned: r.status === 'отчислен', notes: recordQualityNotes(r, todayIso()) };
+  }
+  ipcMain.handle('fund:recordNotes', /** @param {unknown} e @param {IpcArg<'fund:recordNotes'>} id @returns {IpcReply<'fund:recordNotes'>} */ (e, id) =>
+    run(() => recordNotes(getDb(), id)));
 
   ipcMain.handle('fund:check', /** @param {unknown} e @param {IpcArg<'fund:check'>} year @returns {IpcReply<'fund:check'>} */ (e, year) => run(() => runChecks(getDb(), year)));
   /* Отделен канал за вписване в дневника: самата проверка се вика и при всяко
      отваряне на екрана и не бива да пълни следата с еднакви редове. */
   ipcMain.handle('fund:checkLogged', /** @param {unknown} e @param {IpcArg<'fund:checkLogged'>} year @returns {IpcReply<'fund:checkLogged'>} */ (e, year) =>
     run(() => {
-      const r = runChecks(getDb(), year);
+      const r = runChecks(getDb(), year, { records: true });
       const heavy = r.findings.filter(f => f.level !== 'бележка');
       logAudit('Съгласуване на фонда', 'проверка за ' + r.year + ' г. — '
         + (heavy.length ? heavy.map(f => f.title).join('; ') : 'числата се връзват'));
@@ -241,5 +417,10 @@ module.exports = function registerFundCheckHandlers(ipcMain, deps) {
     })
   );
 
-  return { runChecks };
+  return { runChecks, recordNotes };
 };
+/* Изнесено за тестовете и за всеки бъдещ модул, който иска същите правила
+   (едно място — виж бележката при recordQualityNotes). */
+module.exports.recordQualityNotes = recordQualityNotes;
+module.exports.RECORD_NOTE_COLS = RECORD_NOTE_COLS;
+module.exports.RECORD_NOTE_FROM = RECORD_NOTE_FROM;

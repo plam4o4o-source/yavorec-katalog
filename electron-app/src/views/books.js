@@ -550,9 +550,14 @@ function avSelectOpts(avList, fallback, current) {
    идват началните стойности и заглавието на прозореца. */
 async function bookForm(id, presetAcqId, prefill) {
   const b = id ? await call(window.api.books.get(id)) : null;
-  const [cats, acqs, sug, av] = await Promise.all([
+  /* Бележките за качеството на записа (v2.4.96, Н9) идват ЗАЕДНО с останалото —
+     лентата е готова, когато прозорецът се отвори, вместо да избута полетата
+     надолу половин секунда по-късно, докато човекът вече пише. Само за
+     съществуващ запис: новият още няма какво да се провери. */
+  const [cats, acqs, sug, av, qn] = await Promise.all([
     call(window.api.categories.list()), call(window.api.acquisitions.list()), loadAuthSuggest(),
-    call(window.api.av.options())
+    call(window.api.av.options()),
+    id && window.api.fund && window.api.fund.recordNotes ? call(window.api.fund.recordNotes(id)) : Promise.resolve(null)
   ]);
   /* Следващият инвентарен номер се предлага наготово (v2.4.27, A1): дотук
      полето беше празно и задължително, а програмата го знае („Следващ
@@ -583,6 +588,7 @@ async function bookForm(id, presetAcqId, prefill) {
   modal(id ? 'Инв. № ' + v.inv_number + ' — редакция'
     : isCopy ? 'Още един екземпляр от „' + (v.title || '') + '“'
     : 'Нов документ във фонда', `
+    ${id ? bookQualityHtml(qn) : ''}
     <div class="note"><b>Чл. 16, ал. 1</b> — индивидуалната регистрация съдържа: дата на вписване, инвентарен номер, автор,
     заглавие, том, година, цена, номер и дата на вписване в КДБФ, сигнатура.</div>
     ${isCopy ? `<div class="note d">Това е <b>нов запис</b> със <b>свой инвентарен номер</b> — един инвентарен номер
@@ -673,6 +679,28 @@ async function bookForm(id, presetAcqId, prefill) {
               title="Въвежда истински библиотечен MARC запис през SRU (по подразбиране — каталогът на Library of Congress)">SRU…</button>
           </div>
           <div class="hint" id="isbnHint">Въведете ISBN и натиснете „Търси“ (търговски данни) или „SRU…“ (библиотечен MARC запис) — полетата се попълват сами.</div>
+          ${/* КАКВО ОТИВА НАВЪН (v2.4.96, Н17 — Koha 26.11, bug 30759).
+                (а) Подсказката на бутона казваше КЪДЕ се търси, но не и КАКВО
+                    се праща. Библиотекарка, учена да пази данните на читателите,
+                    с право се пита дали „Търси“ не изпраща и нещо от картона.
+                (б) По ОРЗД (чл. 13 – 14) и ЗЗЛД човекът, който работи с
+                    програмата, трябва да може да каже какво напуска компютъра;
+                    иначе или спира да ползва помощта, или не може да отговори на
+                    проверка.
+                (в) Изречението е проверено срещу handlers/isbn-lookup.js: към
+                    Google Books (googleapis.com, …?q=isbn:<цифрите>) и Open
+                    Library (openlibrary.org, …bibkeys=ISBN:<цифрите>) отива само
+                    ISBN, изчистен до цифрите и X (normalizeIsbn); към SRU — само
+                    „bath.isbn=<цифрите>“ до адреса от „Настройки“ (по
+                    подразбиране Library of Congress). Единственото заглавие на
+                    заявката е общото „User-Agent: Inventar-Library-System“ —
+                    без името на библиотеката. Нищо от картона, нищо за читатели.
+                    Отделен ред, а не в #isbnHint: онзи се презаписва с
+                    резултата от търсенето, а това трябва да стои. Пази го
+                    test/fond-v2496.test.js — и изречението, и заявките. */''}
+          <div class="hint" id="isbnPrivacy">Навън отива само ISBN: към Google Books и Open Library при „Търси“ и към
+          SRU сървъра от „Настройки“ (по подразбиране Library of Congress) при „SRU…“ — без данни за читатели и без
+          името на библиотеката.</div>
         </div>
         ${fld('Страници', 'pages', { val: v.pages || '' })}
         ${fld('Език', 'language', { type: 'select', opts: avSelectOpts(AV.language, EZICI, v.language), val: v.language })}
@@ -727,8 +755,19 @@ async function bookForm(id, presetAcqId, prefill) {
         title="Записва и отваря нова форма със същата партида, дата на вписване, отдел, вид документ, издателство, място и език и следващия инвентарен номер">Запиши и нов</button>` : ''}
      <button class="btn pri" onclick="saveBook(${id || 'null'})">Запиши</button>`);
   if (id) $('#bookF').dataset.id = id;
+  /* Какви бележки е имало при отварянето — за да може след „Запиши“ да се каже
+     кое е поправено и кое остава (виж bookQualityAfterSave). */
+  if (id && qn) $('#bookF').dataset.qkeys = qn.notes.map(n => n.key).join(' ');
   // Отпечатъкът на реда към момента на отварянето — виж saveBook по-долу.
   if (id && b && b._rev) $('#bookF').dataset.rev = b._rev;
+  /* ПРЕДЛОЖЕНИЯТ ИНВЕНТАРЕН НОМЕР (v2.4.96). Помни се кой номер е дала програмата
+     (следващия по ред — при „Нов документ“, „Запиши и нов“ и „+ Още екземпляр“),
+     за да може saveBook да каже на обработчика „този номер не е избран от човека“.
+     Тогава, ако друго работно място го е взело междувременно, books:create дава
+     следващия свободен вместо отказ (виж takeNextFreeIfAutoTaken). Номер, данни
+     от другаде (prefill без _invAuto) или пипнато поле — без отбелязване. */
+  const invSuggested = !id && (prefill ? prefill._invAuto === true : nextInv !== '');
+  if (invSuggested && v.inv_number !== '' && v.inv_number != null) $('#bookF').dataset.invAuto = String(v.inv_number);
   /* КОЙ СОЧИ КЪМ ТАЗИ КНИГА (v2.4.69, находка Л6 от пълния тест). Връзките в
      краезнанието се виждаха само в едната посока: запис в летописа или персоналия
      сочи към книгата, а картонът на книгата мълчеше — краеведът нямаше как да
@@ -744,6 +783,66 @@ async function bookForm(id, presetAcqId, prefill) {
   }
 }
 window.bookForm = bookForm;
+/* ЛЕНТАТА „БЕЛЕЖКИ ЗА КАЧЕСТВОТО“ НАЙ-ОТГОРЕ В КАРТОНА (v2.4.96, Н9 — Koha 26.11,
+   bug 43025).
+   (а) Дотук пропуските в описанието (няма УДК, цена 0, латинско „B“ в знака,
+       бъдеща дата на вписване, без партида) се виждаха само като общо число в
+       „Проверка на данните“ — а не в картона, който библиотекарката държи
+       отворен точно сега и в който поправката е едно поле.
+   (б) Всяко от тях разваля официален документ по Наредба № 3 (КДБФ, инвентарна
+       книга, сигнатурата на рафта) — виж бележката при recordQualityNotes в
+       handlers/fund-check.js, където живеят и самите правила.
+   (в) Лентата е обикновена бележка в прозореца, НЕ отделен прозорец и не
+       въпрос: не спира работата, не взима фокуса и не иска потвърждение. Всеки
+       ред казва какво липсва И какво да се направи, а бутонът „Към полето“
+       слага курсора в полето, за което става дума. Правилата са в обработчика;
+       тук само се показва. Отчисленият документ получава само бележките, които
+       още засягат КДБФ (дата и партида), и лентата го казва. */
+/** @param {IpcData<'fund:recordNotes'> | null} qn */
+function bookQualityHtml(qn) {
+  if (!qn || !qn.notes || !qn.notes.length) return '';
+  const heavy = qn.notes.some(n => n.level === 'важно');
+  return `<section class="note w qNotes" id="bookQuality" aria-labelledby="bookQualityH">
+    <b id="bookQualityH">Бележки за качеството на записа (${qn.notes.length})</b>${heavy
+      ? ' <span class="qImp">— има важни: засягат КДБФ</span>' : ''}
+    ${qn.deaccessioned ? `<div class="qDeacc">Документът е отчислен — цена, УДК и сигнатура вече са снимани в акта
+      и не се проверяват; остава само онова, което още засяга Книгата за движение на фонда.</div>` : ''}
+    <ul>${qn.notes.map(n => `<li data-qkey="${esc(n.key)}"><b>${esc(n.text)}</b> ${esc(n.todo)}${
+      n.field ? ` <button type="button" class="btn sm qGo" onclick="bookQualityGo('${esc(n.field)}')">Към полето</button>` : ''}</li>`).join('')}</ul>
+  </section>`;
+}
+window.bookQualityHtml = bookQualityHtml;
+/** @param {string} field */
+function bookQualityGo(field) {
+  const f = $('#bookF');
+  const el = f && /** @type {HTMLElement | null} */ (f.querySelector(`[name="${field}"]`));
+  if (!el) return;
+  if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+  el.focus();
+}
+window.bookQualityGo = bookQualityGo;
+/* След „Запиши“ прозорецът се затваря — затова обновяването на лентата се казва
+   с едно изречение: кое от бележките е поправено и кое остава. Тишина, когато
+   картонът е бил чист и си остава чист. Сравнява се по ключ, а не по брой: една
+   поправена и една новопоявила се бележка не бива да изглеждат като „нищо“. */
+/** @param {Id} id @param {string} beforeKeys */
+async function bookQualityAfterSave(id, beforeKeys) {
+  if (!window.api.fund || !window.api.fund.recordNotes) return;
+  const res = await window.api.fund.recordNotes(id);
+  if (!res || !res.ok || !res.data) return;
+  const before = new Set(String(beforeKeys || '').split(' ').filter(Boolean));
+  const now = res.data.notes;
+  const fixed = [...before].filter(k => !now.some(n => n.key === k));
+  if (!now.length && !fixed.length) return;
+  const LABEL = { udk: 'УДК', price: 'цена', mark: 'авторски знак', latin_cn: 'латиница в сигнатурата',
+    latin_mark: 'латиница в авторския знак', baddate: 'датата на вписване', future: 'датата на вписване',
+    nobatch: 'партида' };
+  const msg = (fixed.length ? 'Бележки в картона — поправено: ' + fixed.map(k => LABEL[k] || k).join(', ') + '. ' : '')
+    + (now.length ? 'Остава: ' + now.map(n => { const t = n.text.replace(/\.$/, ''); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; ') + '.'
+      : 'Записът вече няма бележки.');
+  toast(msg, now.length ? 'warn' : 'ok');
+}
+window.bookQualityAfterSave = bookQualityAfterSave;
 /* „+ Още екземпляр“ — вторият екземпляр от едно заглавие е ВТОРИ ЗАПИС със свой
    инвентарен номер, а не число в полето на първия. Копира се библиографското
    описание, цената, партидата в КДБФ и отделът; НЕ се копират инвентарният номер
@@ -755,10 +854,11 @@ async function bookCopyForm(id) {
   if (!src) return;
   const s = await call(window.api.settings.get());
   /* Копието носи и „копирано от“ — поле само на формата (books:create го приема). */
-  const v = /** @type {Omit<Partial<typeof src>, 'inv_number'> & { inv_number?: number | '', copied_from?: number | null }} */ (Object.assign({}, src));
+  const v = /** @type {Omit<Partial<typeof src>, 'inv_number'> & { inv_number?: number | '', copied_from?: number | null, _invAuto?: boolean }} */ (Object.assign({}, src));
   delete v.id;
   v.copied_from = src.inv_number;
   v.inv_number = (s && s.next_inv_number) || '';
+  v._invAuto = true;   // предложеният номер (v2.4.96) — виж bookForm, dataset.invAuto
   v.barcode = '';
   v.description = '';
   v.status = 'наличен';
@@ -1193,6 +1293,8 @@ async function saveBook(id, andNew) {
      формата, за да преживее преизчертаванията ѝ. */
   const bf = $('#bookF');
   if (bf && bf.dataset.rev) d._rev = bf.dataset.rev;
+  // Само ако номерът е непипнатото предложение на програмата (виж bookForm, dataset.invAuto).
+  if (!id && bf && bf.dataset.invAuto && String(d.inv_number) === bf.dataset.invAuto) d.inv_auto = true;
   // books:create връща id на новия запис — пази се, за да светне редът му след
   // пререндирането (flashRow, v1.69.0). При неуспех call() връща null → без открояване.
   // v2.2.0: формата се затваря САМО при успех (модел от saveAcq/saveAct/savePayment).
@@ -1201,6 +1303,7 @@ async function saveBook(id, andNew) {
   let savedId = id;
   /** @type {IpcExtra<'books:create'> | null} */
   let after = null;
+  let qualityBefore = '', qualityAfter = false;
   if (id) {
     /* Редакцията вече може да носи предупреждение за прескочени инвентарни номера
        (v2.4.61): смяната на инвентарния номер мести брояча точно както вписването
@@ -1209,6 +1312,10 @@ async function saveBook(id, andNew) {
     const upd = await call(window.api.books.update(d), 'Книгата е обновена.');
     if (upd === null) return;
     if (upd && upd.invGap) toast(upd.invGap.message, 'warn');
+    /* Н9 (v2.4.96): лентата с бележките се „обновява“ при запис — прозорецът се
+       затваря, затова резултатът се казва с изречение (bookQualityAfterSave). */
+    qualityBefore = bf ? (bf.dataset.qkeys || '') : '';
+    qualityAfter = true;
   }
   else {
     /* Вписването вече връща и ЧЕТИРИ СВЕДЕНИЯ покрай id-то (v2.4.57; dateWarning
@@ -1230,6 +1337,7 @@ async function saveBook(id, andNew) {
   if (!(await booksPatchSaved(savedId, !id))) await RENDERERS[VIEW]();
   if (savedId) flashRow(`#view tr[data-id="${savedId}"]`);
   if (after) await bookAftermath(after, savedId);
+  if (qualityAfter && savedId) await bookQualityAfterSave(savedId, qualityBefore);
   /* „Запиши и нов“ (v2.4.27, A2): каталогизирането на партида от 40 книги беше
      „Отвори → + Инвентирай → попълни → Запиши → Отвори → …“. Общите за партидата
      полета се пренасят; следващият инвентарен номер идва от опресненото
@@ -1242,7 +1350,7 @@ async function saveBook(id, andNew) {
     await bookForm(null, carry.acquisition_id || null, Object.assign({
       inv_number: (SETTINGS_CACHE && SETTINGS_CACHE.next_inv_number) || '', status: 'наличен', language: 'български',
       department: 'за възрастни', register_date: today()
-    }, carry, { title: '', author: '', isbn: '', barcode: '', pages: '', subtitle: '', volume: '', year: '', _carry: true }));
+    }, carry, { title: '', author: '', isbn: '', barcode: '', pages: '', subtitle: '', volume: '', year: '', _carry: true, _invAuto: true }));
   }
 }
 window.saveBook = saveBook;
@@ -1252,6 +1360,13 @@ window.saveBook = saveBook;
 /** @param {IpcExtra<'books:create'>} res — полетата ДО data в отговора на books:create @param {Id} bookId */
 async function bookAftermath(res, bookId) {
   if (res.catalogWarning) toast(res.catalogWarning, 'warn');
+  /* Номерът е сменен при записа (v2.4.96) — най-важното от всички сведения, защото
+     номерът може вече да е написан върху книгата. Затова е въпрос-прозорец, който
+     не изчезва сам, а не известие за 6 секунди. */
+  if (res.invReassigned) {
+    await askConfirm('Инвентарният номер е сменен\n\n' + res.invReassigned.message,
+      { kind: 'warn', okLabel: 'Разбрах', cancelLabel: 'Затвори' });
+  }
   if (res.invGap) toast(res.invGap.message, 'warn');
   /* Дата на вписване в бъдещето (v2.4.61) — най-често сгрешена година. Документът
      е вписан, но до тази дата не влиза в КДБФ и в годишния отчет; вижда се само

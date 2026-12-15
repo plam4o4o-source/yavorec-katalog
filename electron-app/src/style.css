@@ -959,6 +959,26 @@ table.ledger .num{font-family:var(--mono); font-size:inherit; font-weight:400; c
 .isbnRow{display:flex; gap:6px}
 .isbnRow input{min-width:0}
 .isbnRow .btn{flex:0 0 auto; padding:8px 10px; font-size:12px}
+/* „Покажи паролата“ (v2.4.96, Н18) — окото стои ВЪТРЕ в полето, вдясно; полето
+   оставя място за него. Цветът е --ink2 (текстът на етикетите) върху фона на
+   полето — същата двойка, която вече минава AA във всеки стил; при фокус —
+   кантът на фокуса на полетата. 32×32 px — достатъчно за пръст и за мишка. */
+.pwWrap{position:relative}
+.pwWrap input{padding-right:40px}
+.pwEye{position:absolute; right:3px; top:50%; transform:translateY(-50%); width:32px; height:32px;
+  display:flex; align-items:center; justify-content:center; padding:0; border:none; border-radius:4px;
+  background:transparent; color:var(--ink2); cursor:pointer}
+.pwEye svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round}
+.pwEye:hover{color:var(--ink); background:color-mix(in srgb, var(--ink) 8%, transparent)}
+.pwEye:focus-visible{outline:2px solid var(--brass); outline-offset:1px}
+.pwEye.on{color:var(--ink)}
+/* Бележките за качеството в картона на книгата (v2.4.96, Н9) — .note.w с
+   кратък списък; редът е „какво липсва“ (удебелено) + „какво да се направи“. */
+.qNotes ul{margin:4px 0 0; padding-left:18px}
+.qNotes li{margin:3px 0}
+.qNotes .qGo{margin-left:4px; padding:1px 7px; font-size:11.5px; vertical-align:baseline}
+.qNotes .qImp{color:var(--ink); font-weight:600}
+.qNotes .qDeacc{margin-top:3px}
 /* minmax(0,1fr), а НЕ голо 1fr (v2.4.54). „1fr“ е съкращение на minmax(AUTO,1fr):
    долната граница е най-малката ширина, при която съдържанието още не се реже. Едно
    дълго заглавие в картата („Записки по българските въстания. Том първи, дял втори…“)
@@ -1010,10 +1030,25 @@ fieldset legend{font-size:11px; text-transform:uppercase; letter-spacing:.08em; 
    на тъмната, и на светлата лента, затова не се оцветява по темата. Редът с
    авторството е само в „Настройки“ (v2.4.79). */
 .devLogo{display:block; height:26px; width:auto; margin:10px auto 0; opacity:.95}
+.devLogoLink{display:block; border-radius:4px}
+.devLogoLink:hover .devLogo, .devLogoLink:focus-visible .devLogo{opacity:1}
+.devCredit a{display:inline-flex; flex:0 0 auto; border-radius:4px}
 .devCredit{display:flex; align-items:center; gap:10px; margin-top:20px}
 .devCredit img{height:34px; width:auto; flex:0 0 auto}
 .savedIndicator{font-size:11px; color:var(--spineDim); margin-top:8px; text-align:center; display:flex; align-items:center; justify-content:center; gap:5px}
 .savedIndicator .dot{width:6px; height:6px; border-radius:50%; background:var(--green); flex:0 0 auto}
+/* Обща база в мрежова папка (v2.4.96, views/network.js) — индикатор в лентата,
+   лента над раздела и бележка „Изчаква се базата данни…“. Цветовете са тези на
+   .savedIndicator и на .note, тоест вече проверени за контраст във всички стилове. */
+.netIndicator{font-size:11px; color:var(--spineDim); margin-top:2px; text-align:center; display:flex; align-items:center; justify-content:center; gap:5px}
+.netIndicator .dot{width:7px; height:7px; border-radius:50%; background:var(--green); flex:0 0 auto}
+.netIndicator.down .dot{background:var(--red)}
+.netIndicator[hidden], .netBanner[hidden], .netWait[hidden]{display:none}
+.netBanner{padding:10px 30px 0}
+.netBanner .note{margin:0}
+.netWait{position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:95; max-width:min(620px, 92vw);
+  padding:9px 14px; border-radius:6px; background:var(--paper); color:var(--ink); border:1px solid var(--rule2);
+  box-shadow:0 6px 24px rgba(0,0,0,.18); font-size:12.5px; line-height:1.45}
 
 /* ---------- Checkbox полета ----------
    ЕДНО определение (v2.4.54). Дотук .chk се задаваше на ДВЕ места в този файл —

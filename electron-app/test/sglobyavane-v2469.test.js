@@ -167,7 +167,9 @@ test('К7 — след заличаване по чл. 17 екранът пок�
 test('К2/К8/Г5 — main.js подава scheduleCatalogWrite и activateHoldOnReturn на модулите, които ги ползват', () => {
   const m = src('main.js');
   const reg = (mod) => {
-    const i = m.indexOf(`require('./handlers/${mod}')(ipcMain,`);
+    /* v2.4.96: дългите операции минават през busyIpcMain (handlers/network.js, т. 9). */
+    let i = m.indexOf(`require('./handlers/${mod}')(ipcMain,`);
+    if (i < 0) i = m.indexOf(`require('./handlers/${mod}')(busyIpcMain,`);
     assert.ok(i > 0, 'регистрацията на ' + mod);
     return m.slice(i, m.indexOf('});', i) + 3);
   };

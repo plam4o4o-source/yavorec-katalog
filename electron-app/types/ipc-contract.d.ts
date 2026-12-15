@@ -203,15 +203,42 @@ interface ReaderRow extends ReaderColumns {
   pii_masked?: true; pii_masked_fields?: string[]; pii_masked_reason?: 'unreadable' | 'stale' | 'locked';
 }
 /** Ред от readers:list — читателят с броя отворени и просрочени заемания. */
-interface ReaderListRow extends ReaderRow { open_loans: number; overdue_loans: number }
+interface ReaderListRow extends ReaderRow {
+  open_loans: number; overdue_loans: number;
+  /** Н2 (v2.4.96): readerAge14 в handlers/readers.js — 'turned' навършил 14 г., 'nobirth' дете без годна дата на раждане. */
+  age14?: ReaderAge14State;
+}
+/** Н2 (v2.4.96): спрямо 14-те години — само за читател от категория „дете до 14 г.“ (иначе null). */
+type ReaderAge14State = 'turned' | 'nobirth' | 'under' | null;
+/** Н2: какво ще стане при смяна към дадена категория (readers:ageCheck). */
+interface ReaderAge14Option { category: string; rule: CircRuleEffective; changes: string[]; overLimit: boolean }
+/** Н2: всичко, което прозорецът „Смени категорията“ казва преди потвърждението. */
+interface ReaderAge14Info {
+  id: Id; name: string; card_no: string | null; category: string | null; birth_date: string | null;
+  age14: ReaderAge14State; turned14On: IsoDate | null;
+  gdpr_consent: number; gdpr_consent_date: string | null; parent_consent: number; parent_consent_date: string | null;
+  online_consent: number; online_consent_date: string | null;
+  guarantor: { name: string; relation: string | null; phone: string | null } | null;
+  openLoans: number; currentRule: CircRuleEffective; options: ReaderAge14Option[]; effects: string[]; _rev: string;
+}
+/** Н2: смяната на детската категория — само с `confirm: true`; `online` е задължително при онлайн достъп. */
+interface ReaderChangeCategoryInput {
+  id: Id; _rev?: string; category: string; confirm: boolean;
+  gdprConsentNow?: boolean; gdprConsentDate?: string | null;
+  online?: 'keep' | 'revoke' | null; clearGuarantor?: boolean;
+}
 /** Прозорецът на readers:list (третият аргумент `page`) — порция и броячи. */
 interface ReaderListPage {
   offset?: number; limit?: number; cat?: string | null; status?: string | null;
   consent?: 'yes' | 'no' | ''; rereg?: 'due' | '';
+  /** Н2 (v2.4.96): деца, навършили 14 г. / деца без дата на раждане. */
+  age14?: 'turned' | 'nobirth' | '';
 }
 /** Отговорът на readers:list, когато е подаден `page`. */
 interface ReaderListWindow {
   rows: ReaderListRow[]; total: number; offset: number; limit: number; noConsent: number; reregDue: number;
+  /** Н2 (v2.4.96): всички навършили 14 г. / всички деца без годна дата на раждане (като таблото). */
+  turned14: number; childNoBirth: number;
 }
 /** Полетата на картона, които readers:create/update записват (READER_FIELDS). Празен низ = NULL. */
 interface ReaderInput {
@@ -296,6 +323,25 @@ interface ReminderRow {
   level: 1 | 2 | 3;
   lastNotice: { level: number | null; ts: string | null } | null;
   subject: string; body: string; sms: string;
+  /** v2.4.96 (Н7): онлайн достъпът е активиран И читателят има съгласие и ПИН —
+   *  само тогава екранът показва „Изпрати и в приложението“. */
+  online_app: boolean;
+}
+
+/** Ред от регистъра на напомнянията (notices:list / notices:get, v2.4.96, Н7). */
+interface NoticeLogRow {
+  id: number;
+  /** datetime('now') — UTC, „YYYY-MM-DD HH:MM:SS“; екранът го показва в местно време. */
+  ts: string;
+  /** Местната дата на записа (date(ts, 'localtime')). */
+  day: IsoDate;
+  reader_id: number; level: number | null; channel: string | null; loans_count: number | null;
+  /** Служителят, вписал напомнянето; NULL при заварени редове (преди v2.4.96). */
+  employee: string | null;
+  /** Пазен ли е текстът (заварените редове — не). */
+  has_body: boolean;
+  /** NULL — читателят е изтрит, а редът е останал. */
+  reader_name: string | null; card_no: string | null;
 }
 
 /* ---------------- Общи редове (група C) ---------------- */
@@ -311,6 +357,8 @@ interface AcqInput {
   doc_no?: string | null; doc_date?: IsoDate | null; total_count?: number | string | null;
   sum?: number | string | null; donor_address?: string | null; note?: string | null;
   committee1?: string | null; committee2?: string | null; committee3?: string | null;
+  /** v2.4.96: отпечатъкът от acquisitions:get — защита от презаписване. */
+  _rev?: string;
 }
 
 /** Ред от periodicals (p.*) — картон на периодично издание. */
@@ -321,6 +369,8 @@ interface PeriodicalInput {
   department?: string | null; note?: string | null;
   /** Липсващ (undefined) при редакция значи „не пипай“; празен — „български“. */
   language?: string | null;
+  /** v2.4.96: отпечатъкът от periodicals:get — защита от презаписване. */
+  _rev?: string;
 }
 /** Ред от periodical_issues (i.*) — постъпил брой в кардекса. */
 interface PeriodicalIssueRow extends DbPeriodicalIssues {}
@@ -521,6 +571,8 @@ interface SettingsUpdateInput {
   suspend_per_day: number | string | null; suspend_max: number | string | null;
   remind2_days: number | string | null; remind3_days: number | string | null; anonymize_years: number | string | null;
   lost_price_multiplier: number | string | null; lost_fallback_amount: number | string | null;
+  /** v2.4.96: отпечатъкът при отварянето и броячът, какъвто е бил — виж settings:update. */
+  _rev?: string; _next_inv_open?: string | number | null;
 }
 /** Формулярът за формат на етикетите (settings:updateLabelFormat) — всичко по желание, липсващото/нечисловото пада към подразбиращото. */
 interface SettingsLabelFormatInput {
@@ -566,6 +618,8 @@ interface BackupAutoStatus {
   lastAttempt: BackupAutoAttempt | null;
   keepPolicy: { dailyDays: number; weeklyDays: number; monthlyDays: number };
   second: BackupSecondFolderState;
+  /** Локалното копие на ТОЗИ компютър при обща база (v2.4.96); null при локална база. */
+  local: { folder: string; last: { ok: boolean; at: string; folder: string; file: string | null; error: string | null } | null } | null;
 }
 
 /** Ред от audit_log (SELECT *). `diff` е JSON [{field, before, after}] или NULL. */
@@ -589,9 +643,23 @@ interface DashboardFull {
   today: {
     reregDue: number; longOverdue: number; anonCandidates: number; suspendedNow: number;
     isTodayOpen: boolean; dueReminders: number; overduePeriodicals: number; dnevnikFilled: boolean;
+    /** Н2 (v2.4.96): деца, навършили 14 г.; деца без дата на раждане (не могат да се проверят). */
+    turned14: number; childNoBirth: number;
   };
 }
 
+/** Друг компютър, свързан с общата база (network-presence.js). */
+interface NetWorkstation { id: string; host: string; user: string; version: string; seen: string; op: { text: string; since: string } | null }
+/** Състоянието на връзката с общата база (net:status и събитието 'net:status'). */
+interface NetStatus {
+  isNetwork: boolean; state: 'local' | 'ok' | 'down'; since: string | null; others: NetWorkstation[];
+  ioError: boolean; schemaNewer: boolean; host: string; busy: { text: string; since: string } | null;
+}
+/** Резултатът от „Провери мрежовата папка“ (net:checkFolder). */
+interface NetFolderCheck {
+  folder: string; cloud: string | null; writeMs: number | null; readMs: number | null; lockOk: boolean | null;
+  problems: string[]; notes: string[]; isNetwork: boolean; others: NetWorkstation[]; host: string; versionMismatch: string[];
+}
 /** Мястото на базата (dbLocation:get). */
 interface DbLocationInfo { folder: string; isDefault: boolean; isPackaged: boolean }
 
@@ -602,7 +670,8 @@ interface ExportAllResult { path: string; tables: number; rows: number; pdpLocke
 interface FundCheckSide { label: string; n: number; v: number }
 /** Една находка на проверката на фондовите числа (fund:check). */
 interface FundCheckFinding {
-  key: 'chain' | 'keys' | 'baddate' | 'nobatch';
+  /** 'records' (v2.4.96, Н9) — само при fund:checkLogged: бележките за качеството на записите. */
+  key: 'chain' | 'keys' | 'baddate' | 'nobatch' | 'records';
   level: 'тежко' | 'важно' | 'бележка';
   title: string;
   a?: FundCheckSide; b?: FundCheckSide;
@@ -615,6 +684,13 @@ interface FundCheckFinding {
 }
 /** Резултатът на проверката на фонда за година. */
 interface FundCheckResult { year: number; findings: FundCheckFinding[]; ok: boolean }
+/** Една бележка за качеството на запис (recordQualityNotes в handlers/fund-check.js, v2.4.96, Н9).
+    `field` е name на полето в картона, за което се отнася. */
+interface RecordQualityNote {
+  key: 'udk' | 'price' | 'mark' | 'latin_cn' | 'latin_mark' | 'baddate' | 'future' | 'nobatch';
+  level: 'важно' | 'бележка';
+  field: string; text: string; todo: string;
+}
 
 /** Прочетеният файл за внос — прегледът преди съответствието (import:choose / import:load). */
 interface ImportPreview {
@@ -711,7 +787,24 @@ interface StatsReport {
   topLoans: Array<{ title: string; author: string; n: number }>;
 }
 /** Описание на готова справка (REPORTS_CATALOG в handlers/stats.js). */
-interface ReportDef { id: string; title: string; needsYear: boolean; hint: string }
+interface ReportDef { id: string; title: string; needsYear: boolean; hint: string;
+  /** Справка за период от–до (v2.4.96, Н5 — касовият отчет); без него — годишна. */
+  needsPeriod?: boolean }
+/** Ред от касовия отчет (reports:run 'cash_report', v2.4.96, Н5): плащане в периода. */
+interface CashReportPayment { id: number; date: IsoDate;
+  /** Час на записа, местно време (ЧЧ:ММ); null — редът няма created_at. */
+  time: string | null;
+  /** Местната дата на записа, ако е различна от датата на плащането. */
+  enteredOn: IsoDate | null;
+  reader: string; card_no: string | null; amount: number;
+  /** Служителят, приел парите; null — заварен ред или празна лента. */
+  employee: string | null; note: string | null;
+  /** За какво са платени парите (видовете от CASH_TYPES, вкл. „аванс“). */
+  types: string[] }
+/** Анулирано плащане в касовия отчет — от одитната следа. */
+interface CashReportAnnulled { reader: string; date: IsoDate; amount: number;
+  receipt: number | null; reason: string | null; acceptedBy: string | null;
+  annulledOn: IsoDate; time: string; annulledBy: string | null }
 /** Резултатът на готова справка — по `id`. */
 type ReportResult =
   | { id: 'annual_ab'; year: string;
@@ -730,7 +823,14 @@ type ReportResult =
   | { id: 'mzs_annual'; year: string; total: number; byDirection: StatsPair[]; byStatus: StatsPair[] }
   | { id: 'fees_income'; year: string;
       /** [вид, брой, сума] */
-      charged: Array<[string, number, number]>; chargedTotal: number; chargedValue: number; paidCount: number; paidValue: number };
+      charged: Array<[string, number, number]>; chargedTotal: number; chargedValue: number; paidCount: number; paidValue: number }
+  /** Касов отчет за период (v2.4.96, Н5). Сборът по видове = по служители = total. */
+  | { id: 'cash_report'; year: string; from: IsoDate; to: IsoDate;
+      payments: CashReportPayment[]; count: number; total: number;
+      byEmployee: Array<{ employee: string | null; label: string; count: number; sum: number }>;
+      byType: Array<{ type: string; label: string; sum: number }>;
+      unknownCount: number; unknownLabel: string;
+      annulled: CashReportAnnulled[]; annulledCount: number; annulledTotal: number };
 
 /** Една група в прозореца за изтриване — `main` е броят на „главното нещо“ (документи, читатели), ако групата има такова. */
 interface ResetGroup { group: string; rows: number; main: number | null; text: string }
@@ -939,7 +1039,9 @@ interface IpcContract {
       scans: Array<{ id: number; session_id: number; book_id: number; scanned_at: string; inv_number: number | null;
         title: string; quantity: number }>;
       missing: Array<{ id: number; session_id: number; book_id: number | null; inv_number: number | null; title: string | null;
-        author: string | null; price: number | null; quantity: number; on_loan_now: number; live_qty: number | null }>;
+        author: string | null; price: number | null; quantity: number; on_loan_now: number; live_qty: number | null;
+        /** v2.4.96 (Н12): сигнатурата по effectiveCallNumber и отделът — от живия запис ('' / null при изтрит). */
+        call_no: string; department: string | null }>;
       missingDocs: number; allowedLoss: number; mzsAway: number | null; addedLate: number | null; lostBefore: number | null;
       preview?: { pool: number; scanned: number; outOfScope: number; onLoan: number; mzsAway: number; atBinder: number;
         lostBefore: number; addedLate: number; missingIfFull: number; lateTracked: boolean };
@@ -1041,7 +1143,10 @@ interface IpcContract {
   /** `data` е id на новия ред; предупрежденията и предложенията стоят ДО него (`extra`). */
   'books:create': {
     extra: {
-      invGap: BookInvGapNotice | null; dateWarning: string | null; acqWarning: string | null;
+      invGap: BookInvGapNotice | null;
+      /** Предложеният номер е бил зает междувременно и е взет следващият свободен (само при inv_auto). */
+      invReassigned: { from: number; to: number; message: string } | null;
+      dateWarning: string | null; acqWarning: string | null;
       kindWarning: string | null; isbnDuplicate: BookIsbnMatch | null; catalogWarning: string | null;
       /** Отворените предложения за покупка на същото заглавие (handlers/suggestions.js). */
       suggestions: Array<{ id: number; date: string | null; title: string; author: string | null; reader_id: number | null;
@@ -1049,7 +1154,10 @@ interface IpcContract {
     };
     args: [BookInput & {
       /** Инвентарният номер на оригинала при „+ Още екземпляр“ — тогава не се предупреждава за ISBN. */
-      copied_from?: Id | null }];
+      copied_from?: Id | null;
+      /** true само когато инвентарният номер е предложението на програмата, непипнато от човека —
+       *  тогава зает номер се заменя със следващия свободен вместо отказ (v2.4.96). */
+      inv_auto?: boolean }];
     result: number;
   };
   'books:deaccessionedWithoutAct': {
@@ -1272,9 +1380,25 @@ interface IpcContract {
 
   /* ---- Напомняния (handlers/notices.js) ---- */
   'loans:reminders': { args: []; result: ReminderRow[] };
+  /** v2.4.96 (Н7): `body` — текстът, както е отпечатан/изпратен; служителят се взима в обработчика.
+   *  Канал „приложение“ се отказва — за него е notices:sendApp. */
   'notices:log': {
-    args: [{ reader_id: Id; level?: number; channel?: string | null; loans_count?: number }];
+    args: [{ reader_id: Id; level?: number; channel?: string | null; loans_count?: number; body?: string | null }];
     result: true;
+  };
+  /** Регистърът на напомнянията: `days` 0 = всички (по подразбиране 30), `reader` — име или № на карта. */
+  'notices:list': {
+    args: [{ days?: number; reader?: string; channel?: string | null }?];
+    result: { rows: NoticeLogRow[]; days: number; from: IsoDate | null; more: boolean; limit: number };
+  };
+  'notices:get': { args: [{ id: Id }]; result: NoticeLogRow & { body: string | null } };
+  /** Повторен печат на записания текст — одитна следа, НЕ ново напомняне. */
+  'notices:reprinted': { args: [{ id: Id }]; result: { id: number } };
+  /** Напомнянето като лично съобщение в приложението + ред „приложение“ в регистъра. */
+  'notices:sendApp': {
+    args: [{ reader_id: Id; level?: number; loans_count?: number; body: string }];
+    result: { notice_id: number; message_id: number; length: number; original_length: number;
+      shortened: boolean; dropped: number };
   };
   /** Без `data`, когато писмото се отваря цяло; `shortened` — отворено с fallbackBody. */
   'loans:mailto': {
@@ -1321,7 +1445,7 @@ interface IpcContract {
     };
   };
   /** `_rev` — отпечатъкът на реда за readers:update. */
-  'readers:get': { args: [Id]; result: (ReaderRow & { _rev: string }) | undefined };
+  'readers:get': { args: [Id]; result: (ReaderRow & { _rev: string; age14?: ReaderAge14State; turned14On?: IsoDate | null }) | undefined };
   'readers:byCard': { args: [string]; result: ReaderRow | undefined };
   'readers:mzsHeld': {
     args: [Id];
@@ -1338,6 +1462,13 @@ interface IpcContract {
   'readers:delete': { args: [Id]; result: { holdsActivated: Array<HoldActivated & { card_no: string | null }> } };
   /** Път до записания файл; отказан диалог — { ok:false, error: 'Отказано от потребителя.' }. */
   'readers:exportCsv': { args: []; result: string };
+  /** Н2 (v2.4.96): какво ще се промени при смяна на детската категория — преди потвърждението. */
+  'readers:ageCheck': { args: [Id]; result: ReaderAge14Info };
+  /** Н2 (v2.4.96): смяна на „дете до 14 г.“ при навършени 14 г. — изреченията за всяко последствие. */
+  'readers:changeCategory': {
+    args: [ReaderChangeCategoryInput];
+    result: { before: string; category: string; messages: string[]; borrowBlocked: boolean };
+  };
 
   /* ---- История на търсенията (handlers/search-history.js) ---- */
   /** Под 2 знака или повторение на последното търсене — нищо не се записва. */
@@ -1389,7 +1520,7 @@ interface IpcContract {
   'acquisitions:get': {
     args: [Id];
     /** fund_qty — ОТЧЕТНАТА бройка (COALESCE(inventory.quantity, 1)), отделна от quantity на BOOK_SELECT. */
-    result: (AcqColumns & { items: Array<BookSelectRow & { fund_qty: number }> }) | null;
+    result: (AcqColumns & { _rev: string; items: Array<BookSelectRow & { fund_qty: number }> }) | null;
   };
   /** Годината по подразбиране е текущата. */
   'acquisitions:nextNo': { args: [(string | number)?]; result: number };
@@ -1408,6 +1539,7 @@ interface IpcContract {
     /** year: „ГГГГ“, „—“ (броеве без дата) или „всички“; без него — текущата/последната година с броеве. */
     args: [Id, { year?: string | number }?];
     result: (PeriodicalColumns & {
+      _rev: string;
       issue_years: Array<{ year: string; n: number }>; issue_year: string; issue_total: number;
       issues: PeriodicalIssueRow[]; volumes: PeriodicalVolumeRow[];
     }) | null;
@@ -1509,7 +1641,9 @@ interface IpcContract {
   'av:options': { args: []; result: Record<AvCategory, AvOption[]> };
   /** Замества целия списък на категорията; празните редове отпадат. Отговорът е броят записани стойности. */
   'av:save': {
-    args: [{ category: AvCategory; values: Array<{ value: string; opac_label?: string | null }> }];
+    /** before — списъкът, какъвто е бил при отварянето (v2.4.96); различен в базата → отказ. */
+    args: [{ category: AvCategory; values: Array<{ value: string; opac_label?: string | null }>;
+      before?: Array<{ value: string; opac_label?: string | null }> }];
     result: number;
   };
 
@@ -1580,6 +1714,12 @@ interface IpcContract {
 
   /* ---- Място на базата (handlers/db-location.js) ---- */
   /** Рестартира програмата; `data` (новата папка) практически не стига до екрана. */
+  /* ---- Работа в локална мрежа (handlers/network.js, v2.4.96) ---- */
+  'net:status': { args: []; result: NetStatus };
+  'net:checkFolder': { args: []; result: NetFolderCheck };
+  'net:setPublisher': { args: [{ here: boolean }]; result: string | null };
+  'net:openInstallerDir': { args: []; result: string };
+  'net:relaunch': { args: []; result: boolean };
   'dbLocation:choose': { args: []; result: string };
   'dbLocation:get': { args: []; result: DbLocationInfo };
   'dbLocation:resetDefault': { args: []; result: void };
@@ -1591,6 +1731,8 @@ interface IpcContract {
   /** Без година — текущата. */
   'fund:check': { args: [(string | number)?]; result: FundCheckResult };
   'fund:checkLogged': { args: [(string | number)?]; result: FundCheckResult };
+  /** Бележките за качеството на ЕДИН запис — лентата в картона на книгата (v2.4.96, Н9). */
+  'fund:recordNotes': { args: [Id]; result: { id: number; found: boolean; deaccessioned: boolean; notes: RecordQualityNote[] } };
 
   /* ---- Внос (handlers/data-import.js) ---- */
   'import:choose': { args: []; result: ImportPreview };
@@ -1619,7 +1761,9 @@ interface IpcContract {
   /* ---- Статистика и готови справки (handlers/stats.js) ---- */
   'reports:list': { args: []; result: ReportDef[] };
   /** Аргументът се деструктурира в сигнатурата; непознат id — грешка. */
-  'reports:run': { args: [{ id: string; year?: string | number }]; result: ReportResult };
+  'reports:run': { args: [{ id: string; year?: string | number;
+    /** Период на касовия отчет (v2.4.96, Н5); празно — днес. */
+    from?: IsoDate; to?: IsoDate }]; result: ReportResult };
   'stats:report': { args: [(string | number)?]; result: StatsReport };
 
   /* ---- Нулиране (handlers/reset.js) ---- */
@@ -1631,7 +1775,8 @@ interface IpcContract {
   /** Системен диалог; `data` е data URI на логото. */
   'settings:chooseLogo': { args: []; result: string };
   'settings:clearLogo': { args: []; result: void };
-  'settings:get': { args: []; result: SettingsRow };
+  /** _rev/_rev_notices — отпечатъци за защитата от презаписване (v2.4.96); не са колони. */
+  'settings:get': { args: []; result: SettingsRow & { _rev?: string; _rev_notices?: string } };
   'settings:noticeDefaults': {
     args: [];
     /** placeholders — двойки [ключ, обяснение]. */
@@ -1641,7 +1786,7 @@ interface IpcContract {
   'settings:updateLabelFormat': { args: [SettingsLabelFormatInput?]; result: { clamped: SettingsLabelClamp[] } };
   /** Празно = текстът по подразбиране (записва се NULL). */
   'settings:updateNotices': {
-    args: [{ notice_subject?: string | null; notice_body?: string | null; notice_sms?: string | null }?];
+    args: [{ notice_subject?: string | null; notice_body?: string | null; notice_sms?: string | null; _rev?: string }?];
     result: void;
   };
   /** Истинност → 1/0. */

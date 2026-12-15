@@ -44,6 +44,95 @@ const NO_CONSENT_SQL = `(r.name IS NOT '${ANON_NAME_SQL}' AND (COALESCE(r.gdpr_c
 const REREG_DUE_SQL = `(r.status = 'активен' AND r.name != '${ANON_NAME_SQL}'
   AND date(COALESCE(r.re_registered_at, r.registered_at), '+1 year') <= date('now', 'localtime', '+14 days'))`;
 
+/* ДЕТЕ, НАВЪРШИЛО 14 ГОДИНИ (v2.4.96, Н2).
+   =====================================================================
+   (а) КАКВО СТАВАШЕ ДОТУК. Категорията „дете до 14 г.“ се слага при
+       записването и после остава завинаги — програмата знае датата на
+       раждане, но никъде не я сверява с днешната. Петнайсетгодишен читател
+       продължава да се води „дете“: гишето иска съгласие на родител, писмото
+       по чл. 43 отива до родителя, дневникът го брои „до 14 г.“, а правилата
+       за обслужване (circulation_rules) са детските.
+   (б) ЗАЩО Е ЛОШО ЗА БИБЛИОТЕКАТА. От 14 години съгласието за обработване на
+       личните данни се дава от самия човек (ЗЗЛД, чл. 25в — под 14 г. то е
+       на родителя), тоест картонът вече казва нещо невярно за това кой се е
+       подписал и кой отговаря. Отчетът по възраст (дневникът, годишната
+       справка) е изкривен, а напомнянето за пари отива до човек, който вече
+       не е отговорен за заетото.
+   (в) ЗАЩО ТОЧНО ТАКА. Идеята е от Koha 26.05 (bug 41814, PatronAgeRestriction
+       — списък на читателите, излезли от възрастовите граници на категорията
+       си) и 26.11 (bug 42112 — смяната на категория е изрично решение,
+       при което се казва какво става с изтичането и известията). Затова:
+       • ПРОГРАМАТА САМО ПОКАЗВА — таблото и филтър в „Читатели“; категорията не
+         се сменя сама, защото смяната носи решения, които са на човек
+         (съгласието, онлайн достъпът, гарантът);
+       • смяната е отделен канал (readers:changeCategory), който иска изрично
+         потвърждение и казва всяко последствие;
+       • ДЕТЕ БЕЗ (ГОДНА) ДАТА НА РАЖДАНЕ НЕ СЕ БРОИ за навършило — не може да
+         се знае; брои се отделно, за да се види колко картона да се допълнят.
+   ДАТАТА Е МЕСТНАТА (`today()` от main.js), не UTC: в 01:30 на рождения ден
+   UTC е още вчера. НАВЪРШВАНЕТО НА 29 ФЕВРУАРИ: роденият на 29.02 в
+   невисокосна година навършва на 28.02 — „срокът, броен по години, изтича в
+   съответния ден на последната година, а ако последният месец няма
+   съответно число — в последния ден на месеца“ (ЗЗД, чл. 60, ал. 2). SQLite
+   (`date(x, '+14 years')`) би дал 1 март, затова границата се смята тук, в
+   JavaScript, и се подава като параметър: „роден на или преди <граница>“. */
+const CHILD_AGE_LIMIT = 14;
+const isLeapYear = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+/** Най-късната дата на раждане, при която човекът е навършил 14 г. към `todayIso`.
+    @param {string} todayIso @returns {string} */
+function turned14Cutoff(todayIso) {
+  const [y, m, d] = String(todayIso).slice(0, 10).split('-');
+  const by = Number(y) - CHILD_AGE_LIMIT;
+  /* На 28.02 в невисокосна година навършват и родените на 29.02 (ЗЗД, чл. 60,
+     ал. 2). Низът „<година>-02-29“ работи като граница и когато годината на
+     раждането не е високосна: там просто няма такива дати. */
+  const md = (m + '-' + d === '02-28' && !isLeapYear(Number(y))) ? '02-29' : m + '-' + d;
+  return String(by).padStart(4, '0') + '-' + md;
+}
+/** Денят, в който роденият на `birthIso` навършва 14 г. (29.02 → 28.02 в
+    невисокосна година). @param {string} birthIso @returns {string} */
+function turns14On(birthIso) {
+  const [y, m, d] = String(birthIso).slice(0, 10).split('-');
+  const ty = Number(y) + CHILD_AGE_LIMIT;
+  const md = (m + '-' + d === '02-29' && !isLeapYear(ty)) ? '02-28' : m + '-' + d;
+  return String(ty).padStart(4, '0') + '-' + md;
+}
+/* Кои читатели се гледат: в детската категория, с непрекратена регистрация,
+   без служебния запис на анонимизацията. Категорията се сравнява без крайни
+   интервали — както я сравнява гишето (checkReaderMayBorrow в handlers/loans.js).
+   ГОДНА дата на раждане = истинска дата във вида ГГГГ-ММ-ДД (`date(x) IS x`
+   отхвърля „12.03.2010“ от стар внос, само година, 30.02 и празно). */
+const CHILD_ACTIVE_SQL = `(TRIM(COALESCE(r.category, '')) = '${CHILD_CATEGORY}'
+  AND COALESCE(r.status, '') != 'прекратен' AND r.name IS NOT '${ANON_NAME_SQL}')`;
+const BIRTH_VALID_SQL = '(r.birth_date IS NOT NULL AND date(r.birth_date) IS r.birth_date)';
+/** Един параметър `?` — границата от turned14Cutoff(today()). */
+const TURNED14_SQL = `(${CHILD_ACTIVE_SQL} AND ${BIRTH_VALID_SQL} AND r.birth_date <= ?)`;
+const CHILD_NO_BIRTH_SQL = `(${CHILD_ACTIVE_SQL} AND NOT ${BIRTH_VALID_SQL})`;
+/** Огледалото на двете условия за един ред (етикетът в списъка, картонът):
+    'turned' — навършил 14 г.; 'nobirth' — дете без годна дата на раждане;
+    'under' — още няма 14 г.; null — не е в детската категория (или е
+    прекратен/служебният запис). @param {any} r @param {string} todayIso
+    @returns {'turned' | 'nobirth' | 'under' | null} */
+function readerAge14(r, todayIso) {
+  if (!r || String(r.category || '').trim() !== CHILD_CATEGORY) return null;
+  if (String(r.status || '') === 'прекратен' || r.name === ANON_READER_NAME) return null;
+  const b = r.birth_date == null ? '' : String(r.birth_date);
+  if (!isValidIsoDate(b)) return 'nobirth';
+  return b <= turned14Cutoff(todayIso) ? 'turned' : 'under';
+}
+/* Колко са навършилите и колко деца са без дата — едно място за списъка
+   „Читатели“ и за таблото (handlers/dashboard.js), за да казват едно число. */
+function countAge14(db, todayIso) {
+  return {
+    turned14: db.prepare(`SELECT COUNT(*) AS n FROM readers r WHERE ${TURNED14_SQL}`).get(turned14Cutoff(todayIso)).n,
+    childNoBirth: db.prepare(`SELECT COUNT(*) AS n FROM readers r WHERE ${CHILD_NO_BIRTH_SQL}`).get().n
+  };
+}
+/* Категориите, към които може да се премести навършилият — същите като във
+   формата (KATEG в src/views/core.js, пази го test/chitateli-v2496.test.js),
+   без детската, плюс категориите с отделно правило за обслужване. */
+const READER_CATEGORIES = ['дете до 14 г.', 'ученик', 'студент', 'възрастен', 'пенсионер', 'специалист'];
+
 /* ЕГН — ФОРМАТ И КОНТРОЛНА ЦИФРА (v2.4.71, находка Ч11).
    =====================================================================
    (а) КАКВО СТАВАШЕ ДОТУК. Полето се записваше каквото е: тестерът (den45,
@@ -234,7 +323,10 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
       if (!page || typeof page !== 'object') {
         const cap = limit != null && Number.isFinite(limit) && limit > 0 ? ' LIMIT ' + Math.min(Math.floor(limit), 500) : '';
         const W = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
-        return maskReaderRows(db.prepare(`${READER_LIST_SELECT} ${W} ORDER BY r.name, r.id${cap}`).all(...params));
+        const all = maskReaderRows(db.prepare(`${READER_LIST_SELECT} ${W} ORDER BY r.name, r.id${cap}`).all(...params));
+        const t0 = today();
+        for (const row of all) row.age14 = readerAge14(row, t0);   // Н2 (v2.4.96) — и в масива
+        return all;
       }
       if (page.cat) { conds.push("COALESCE(r.category, '') = ?"); params.push(String(page.cat)); }
       if (page.status) { conds.push("COALESCE(r.status, '') = ?"); params.push(String(page.status)); }
@@ -262,10 +354,19 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
          и нямаше как да разбере кои са тези N. Условието е ДОСЛОВНО това на
          таблото (REREG_DUE_SQL горе), за да съвпадат числата. */
       if (page.rereg === 'due') conds.push(REREG_DUE_SQL);
+      /* ФИЛТЪР „НАВЪРШИЛИ 14 Г.“ / „ДЕЦА БЕЗ ДАТА НА РАЖДАНЕ“ (v2.4.96, Н2) — по
+         образеца на „дължима пререгистрация“: условието е ДОСЛОВНО това на
+         таблото (TURNED14_SQL / CHILD_NO_BIRTH_SQL горе), за да съвпадат
+         числата. Виж дългата бележка при turned14Cutoff. */
+      const t = today();
+      if (page.age14 === 'turned') { conds.push(TURNED14_SQL); params.push(turned14Cutoff(t)); }
+      else if (page.age14 === 'nobirth') conds.push(CHILD_NO_BIRTH_SQL);
       const W = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
       const lim = Math.min(Math.max(parseInt(page.limit, 10) || 300, 1), 2000);
       const offset = Math.max(parseInt(page.offset, 10) || 0, 0);
       const rows = maskReaderRows(db.prepare(`${READER_LIST_SELECT} ${W} ORDER BY r.name, r.id LIMIT ? OFFSET ?`).all(...params, lim, offset));
+      // Етикетът „навършил 14 г.“ на реда — същото правило, огледано за един ред.
+      for (const row of rows) row.age14 = readerAge14(row, t);
       const total = db.prepare(`SELECT COUNT(*) AS n FROM readers r ${W}`).get(...params).n;
       /* Броят на ВСИЧКИ без съгласие — независимо от търсенето и останалите
          филтри: предупреждението над списъка казва колко читатели не могат да
@@ -273,7 +374,8 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
          3 000 реда е под милисекунда. */
       const noConsent = db.prepare(`SELECT COUNT(*) AS n FROM readers r WHERE ${NO_CONSENT_SQL}`).get().n;
       const reregDue = db.prepare(`SELECT COUNT(*) AS n FROM readers r WHERE ${REREG_DUE_SQL}`).get().n;
-      return { rows, total, offset, limit: lim, noConsent, reregDue };
+      const { turned14, childNoBirth } = countAge14(db, t);   // Н2 (v2.4.96)
+      return { rows, total, offset, limit: lim, noConsent, reregDue, turned14, childNoBirth };
     })
   );
   /* `_rev` — отпечатък на реда към момента на отварянето (v2.4.56); формата го
@@ -287,7 +389,13 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
     if (!raw) return raw;
     const rev = rowFingerprint(raw, READER_FIELDS);
     const out = maskReaderRow(raw);
-    if (out) out._rev = rev;
+    if (out) {
+      out._rev = rev;
+      /* Н2 (v2.4.96): картонът казва „навършил 14 г. на …“ и предлага смяна на
+         категорията — по същото правило като таблото и филтъра. */
+      out.age14 = readerAge14(raw, today());
+      out.turned14On = out.age14 === 'turned' || out.age14 === 'under' ? turns14On(String(raw.birth_date)) : null;
+    }
     return out;
   }));
   // normalizeScanCode() (v1.70.1, security-utils.js): баркод четецът въвежда
@@ -442,6 +550,233 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
           FROM mzs_requests WHERE reader_id = ? AND direction = 'изходящо' AND status = 'получено'
           ORDER BY COALESCE(due_date, '9999-12-31'), year, no`).all(readerId)
         .map(m => Object.assign(m, { overdue: !!(m.due_date && m.due_date < t) }));
+    })
+  );
+
+  /* ---------------- Н2 (v2.4.96): дете, навършило 14 години ----------------
+     Двата канала по-долу са единственият път, по който програмата ПРЕДЛАГА
+     смяна на детската категория. Дълга бележка защо — при turned14Cutoff горе.
+     readers:ageCheck казва на екрана всичко, което ще се промени, ПРЕДИ
+     библиотекарката да потвърди; readers:changeCategory е правилото —
+     проверява наново всяко условие и не разчита на екрана. */
+
+  /* ПРАВИЛАТА ЗА ОБСЛУЖВАНЕ ПРЕДИ И СЛЕД. Ефективното правило е circRule от
+     handlers/circ-rules.js — ако main.js го подава (deps.circRule). Модулът
+     „Читатели“ се регистрира ПРЕДИ правилата и днес main.js не го подава
+     (виж доклада за v2.4.96); дотогава тук стои огледало на същата сметка:
+     полето на категорията, иначе общата настройка, а сроковете — 30 дни при
+     празно или нулево (withDefaults там). */
+  function effectiveRule(db, category) {
+    if (typeof deps.circRule === 'function') return deps.circRule(category);
+    const g = db.prepare(`SELECT loan_days, max_books, extensions_count, extension_days,
+      suspend_per_day, suspend_max FROM settings WHERE id = 1`).get() || {};
+    const r = category ? db.prepare('SELECT * FROM circulation_rules WHERE category = ?').get(category) : null;
+    const pick = (k) => (r && r[k] != null ? r[k] : g[k]);
+    const o = {
+      loan_days: pick('loan_days'), max_books: pick('max_books'), extensions_count: pick('extensions_count'),
+      extension_days: pick('extension_days'), suspend_per_day: pick('suspend_per_day'), suspend_max: pick('suspend_max')
+    };
+    const days = (v) => (v == null || v === '' || Number(v) <= 0 ? 30 : v);
+    o.loan_days = days(o.loan_days);
+    o.extension_days = days(o.extension_days);
+    return o;
+  }
+  /* Как се чете всяко поле — със същите думи и тълкуване като екрана
+     „Правила за обслужване“ (src/views/settings.js) и гишето (handlers/loans.js):
+     max_books 0/празно = без ограничение; extensions_count празно = 2, 0 = без
+     ограничение; наказанието 0/празно = изключено. */
+  /** @type {Array<[string, string, (v: any) => string]>} */
+  const RULE_TEXT = [
+    ['loan_days', 'срок за заемане', (v) => v + ' дни'],
+    ['max_books', 'най-много документа наведнъж', (v) => (Number(v) > 0 ? String(v) : 'без ограничение')],
+    ['extensions_count', 'продължавания', (v) => (v == null || v === '' ? '2' : Number(v) === 0 ? 'без ограничение' : String(v))],
+    ['extension_days', 'продължаване с', (v) => v + ' дни'],
+    ['suspend_per_day', 'наказание (дни без заемане за ден забава)', (v) => (Number(v) > 0 ? String(v) : 'изключено')]
+  ];
+  /** Разликите между две правила — по едно изречение за поле. */
+  function ruleChanges(a, b) {
+    const out = [];
+    for (const [k, label, fmt] of RULE_TEXT) {
+      const x = fmt(a[k]), y = fmt(b[k]);
+      if (x !== y) out.push(label + ': ' + x + ' → ' + y);
+    }
+    return out;
+  }
+  function adultCategories(db) {
+    const set = new Set(READER_CATEGORIES);
+    db.prepare("SELECT category FROM circulation_rules WHERE TRIM(COALESCE(category, '')) <> ''").all()
+      .forEach(x => set.add(String(x.category).trim()));
+    set.delete(CHILD_CATEGORY);
+    return [...set];
+  }
+  const bgD = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('.') : '');
+  /* Последствията извън картона — едни и същи думи в прозореца и в отговора.
+     Писмото по чл. 43 (handlers/notices.js → noticeAddressee, и
+     loans:overdueByReader в handlers/loans.js) се адресира до гаранта САМО при
+     категория „дете до 14 г.“; дневникът (handlers/dnevnik.js) брои по
+     категорията, записана в събитието в момента на посещението. */
+  function age14Effects(raw) {
+    const out = ['Напомнителните писма по чл. 43 вече ще се адресират до самия читател — на неговото име, телефон и '
+      + 'имейл, а не до родителя/настойника' + (raw.guarantor_name ? ', дори той да остане вписан в картона' : '') + '.',
+      'Дневникът на библиотеката ще брои новите му посещения и заемания по новата категория; вече вписаните '
+      + 'остават с категорията, която са имали в деня си.'];
+    if (raw.parent_consent) {
+      out.push('Отметката „съгласие на родител/настойник“' + (raw.parent_consent_date ? ' (' + bgD(raw.parent_consent_date) + ')' : '')
+        + ' остава в картона като история — за новата категория тя вече не се изисква.');
+    }
+    return out;
+  }
+
+  ipcMain.handle('readers:ageCheck', /** @param {unknown} e @param {IpcArg<'readers:ageCheck'>} id @returns {IpcReply<'readers:ageCheck'>} */ (e, id) =>
+    run(() => {
+      const db = getDb();
+      const raw = db.prepare('SELECT * FROM readers WHERE id = ?').get(id);
+      if (!raw) throw new Error('Читателят не е намерен — вероятно е изтрит от друго работно място.');
+      const t = today();
+      const age14 = readerAge14(raw, t);
+      const currentRule = effectiveRule(db, raw.category);
+      const openLoans = db.prepare('SELECT COUNT(*) AS n FROM loans WHERE reader_id = ? AND date_in IS NULL').get(id).n;
+      const options = adultCategories(db).map(category => {
+        const rule = effectiveRule(db, category);
+        return { category, rule, changes: ruleChanges(currentRule, rule),
+          overLimit: Number(rule.max_books) > 0 && openLoans > Number(rule.max_books) };
+      });
+      return {
+        id: raw.id, name: raw.name, card_no: raw.card_no ?? null, category: raw.category ?? null,
+        birth_date: raw.birth_date ?? null, age14,
+        turned14On: age14 === 'turned' || age14 === 'under' ? turns14On(String(raw.birth_date)) : null,
+        gdpr_consent: raw.gdpr_consent ? 1 : 0, gdpr_consent_date: raw.gdpr_consent_date ?? null,
+        parent_consent: raw.parent_consent ? 1 : 0, parent_consent_date: raw.parent_consent_date ?? null,
+        online_consent: raw.online_consent ? 1 : 0, online_consent_date: raw.online_consent_date ?? null,
+        guarantor: raw.guarantor_name ? { name: raw.guarantor_name, relation: raw.guarantor_relation ?? null,
+          phone: raw.guarantor_phone ?? null } : null,
+        openLoans, currentRule, options, effects: age14Effects(raw), _rev: rowFingerprint(raw, READER_FIELDS)
+      };
+    })
+  );
+
+  /* СМЯНАТА НА КАТЕГОРИЯТА — ПРАВИЛОТО Е ТУК (v2.4.96, Н2; Koha 26.11, bug 42112).
+     (а) Досега единственият път беше формата: падащото меню „Категория“ и
+         „Запиши“. Той сменяше категорията мълчаливо — без дума, че съгласието
+         вече трябва да е на самия читател, че онлайн достъпът му стои по подпис
+         на родителя, че писмата по чл. 43 вече отиват до него и че правилата за
+         обслужване стават други.
+     (б) Всяко от тези неща е последица с правно значение (ЗЗЛД/ОРЗД, чл. 47,
+         ал. 2 от Наредба № 3, чл. 43) и библиотекарката трябва да я ЧУЕ, преди
+         да се случи, а не да я открие на гишето или от оплакване.
+     (в) Затова каналът:
+         • иска `confirm: true` — нищо не се сменя без изрично потвърждение;
+         • сменя САМО категория на читател от детската категория, който по
+           датата на раждане вече е навършил 14 г. (иначе би бил път за
+           заобикаляне на съгласието на родителя);
+         • при онлайн достъп ИСКА решение (`online: 'keep' | 'revoke'`) — не го
+           отменя мълчаливо и не го оставя мълчаливо;
+         • съгласието по чл. 47, ал. 2 НЕ го отбелязва сам: отбелязва го само
+           при `gdprConsentNow` (читателят се е подписал), с проверена дата;
+         • гарантът остава, освен при `clearGuarantor`;
+         • пише ЕДИН ред в одитната следа с „преди → след“ на всяко пипнато
+           поле, и връща изреченията за всичко, което се е променило. */
+  ipcMain.handle('readers:changeCategory', /** @param {unknown} e @param {IpcArg<'readers:changeCategory'>} arg @returns {IpcReply<'readers:changeCategory'>} */ (e, arg) =>
+    run(() => {
+      const db = getDb();
+      const a = arg || /** @type {any} */ ({});
+      const prev = db.prepare('SELECT * FROM readers WHERE id = ?').get(a.id);
+      if (!prev) throw new Error('Читателят не е намерен — вероятно е изтрит от друго работно място.');
+      assertUnchanged(prev, a._rev, READER_FIELDS, 'Читателят е променен');
+      if (String(prev.category || '').trim() !== CHILD_CATEGORY) {
+        throw new Error(prev.name + ' не е в категория „' + CHILD_CATEGORY + '“ (сега: „' + (prev.category || '—')
+          + '“). Тази смяна е само за дете, навършило 14 години; друга категория се сменя от картона („Редакция“).');
+      }
+      const t = today();
+      const age = readerAge14(prev, t);
+      if (age === 'nobirth') {
+        throw new Error('В картона на ' + prev.name + ' няма (годна) дата на раждане — не може да се провери дали е навършил '
+          + CHILD_AGE_LIMIT + ' години. Впишете датата на раждане в картона („Редакция“) и опитайте отново. Категорията НЕ е сменена.');
+      }
+      if (age !== 'turned') {
+        throw new Error(prev.name + ' навършва ' + CHILD_AGE_LIMIT + ' години на ' + bgD(turns14On(String(prev.birth_date)))
+          + ' г. — дотогава съгласието за обработване на личните му данни се дава от родителя/настойника и категорията остава '
+          + '„' + CHILD_CATEGORY + '“. Категорията НЕ е сменена.');
+      }
+      const category = String(a.category || '').trim();
+      const allowed = adultCategories(db);
+      if (!category || !allowed.includes(category)) {
+        throw new Error('Изберете новата категория измежду: ' + allowed.map(c => '„' + c + '“').join(', ') + '. Категорията НЕ е сменена.');
+      }
+      if (a.confirm !== true) {
+        throw new Error('Смяната на категорията иска изрично потвърждение — нищо не е сменено.');
+      }
+      const hasOnline = !!prev.online_consent;
+      if (hasOnline && a.online !== 'keep' && a.online !== 'revoke') {
+        throw new Error(prev.name + ' има онлайн достъп (мобилното приложение) по съгласие, дадено от родителя'
+          + (prev.online_consent_date ? ' на ' + bgD(prev.online_consent_date) + ' г.' : '') + '. Изберете изрично дали остава '
+          + 'или се отменя — от 14 г. съгласието за него се дава от самия читател. Категорията НЕ е сменена.');
+      }
+      // Датата на подписа — по правилото на readerPayload (невалидна или бъдеща се отказва).
+      const gdprDate = a.gdprConsentNow ? (consentDate(a.gdprConsentDate, 'съгласието по чл. 47, ал. 2') || t) : null;
+
+      const after = Object.assign({}, prev, { category });
+      if (a.gdprConsentNow) { after.gdpr_consent = 1; after.gdpr_consent_date = gdprDate; }
+      if (hasOnline && a.online === 'revoke') { after.online_consent = 0; after.online_consent_date = null; }
+      if (a.clearGuarantor) { after.guarantor_name = null; after.guarantor_relation = null; after.guarantor_phone = null; }
+      const FIELDS = ['category', 'gdpr_consent', 'gdpr_consent_date', 'online_consent', 'online_consent_date',
+        'guarantor_name', 'guarantor_relation', 'guarantor_phone'];
+      const diff = diffFields(prev, after, FIELDS);
+      db.transaction(() => {
+        db.prepare(`UPDATE readers SET category = @category, gdpr_consent = @gdpr_consent, gdpr_consent_date = @gdpr_consent_date,
+            guarantor_name = @guarantor_name, guarantor_relation = @guarantor_relation, guarantor_phone = @guarantor_phone
+          WHERE id = @id`).run({ id: prev.id, category, gdpr_consent: after.gdpr_consent ? 1 : 0,
+          gdpr_consent_date: after.gdpr_consent_date ?? null, guarantor_name: after.guarantor_name ?? null,
+          guarantor_relation: after.guarantor_relation ?? null, guarantor_phone: after.guarantor_phone ?? null });
+        if (hasOnline && a.online === 'revoke') {
+          db.prepare('UPDATE readers SET online_consent = 0, online_consent_date = NULL WHERE id = ?').run(prev.id);
+        }
+      }).immediate();
+
+      /* Какво се е случило — по едно изречение; същите изречения влизат и в
+         одитната следа, за да може после да се разбере какво е казано. */
+      const msgs = ['Категорията е сменена: „' + prev.category + '“ → „' + category + '“ (навършил '
+        + CHILD_AGE_LIMIT + ' г. на ' + bgD(turns14On(String(prev.birth_date))) + ' г.).'];
+      let borrowBlocked = false;
+      if (a.gdprConsentNow) {
+        msgs.push('Съгласието по чл. 47, ал. 2 и за обработване на личните данни е отбелязано като дадено от самия читател на '
+          + bgD(gdprDate) + ' г.');
+      } else if (!prev.gdpr_consent) {
+        borrowBlocked = true;
+        msgs.push('ВНИМАНИЕ: в картона няма отбелязано съгласие по чл. 47, ал. 2 — гишето ще откаже заемане, докато '
+          + 'читателят не се подпише сам на картона и съгласието не бъде отбелязано („Редакция“).');
+      } else {
+        msgs.push('Съгласието по чл. 47, ал. 2 остава с досегашната дата' + (prev.gdpr_consent_date ? ' (' + bgD(prev.gdpr_consent_date) + ')' : '')
+          + ' — дадено, докато читателят е бил под ' + CHILD_AGE_LIMIT + ' г., тоест от родителя. От ' + CHILD_AGE_LIMIT
+          + ' г. съгласието се дава от самия читател — помолете го да се подпише на картона и отбележете датата.');
+      }
+      if (hasOnline) {
+        msgs.push(a.online === 'revoke'
+          ? 'Онлайн достъпът е отменен — читателят влиза в приложението отново, след като сам даде съгласие (картон → „Онлайн достъп“).'
+          : 'Онлайн достъпът остава по решение на библиотекаря; съгласието за него е дадено от родителя'
+            + (prev.online_consent_date ? ' на ' + bgD(prev.online_consent_date) + ' г.' : '') + '.');
+      }
+      if (prev.guarantor_name) {
+        msgs.push(a.clearGuarantor
+          ? 'Родителят/настойникът (' + prev.guarantor_name + ') е махнат от картона.'
+          : 'Родителят/настойникът (' + prev.guarantor_name + ') остава в картона като информация.');
+      }
+      const r0 = effectiveRule(db, prev.category), r1 = effectiveRule(db, category);
+      const ch = ruleChanges(r0, r1);
+      msgs.push(ch.length
+        ? 'Правилата за обслужване се сменят: ' + ch.join('; ') + '. Вече заетите документи пазят срока си; новите заемания и продълженията са по новите правила.'
+        : 'Правилата за обслужване остават същите.');
+      const openLoans = db.prepare('SELECT COUNT(*) AS n FROM loans WHERE reader_id = ? AND date_in IS NULL').get(prev.id).n;
+      if (Number(r1.max_books) > 0 && openLoans > Number(r1.max_books)) {
+        msgs.push('Читателят държи ' + openLoans + ' документа — повече от ' + r1.max_books + ', колкото позволява „' + category
+          + '“; нови заемания няма да се допускат, докато не върне част от тях.');
+      }
+      msgs.push(...age14Effects(prev).slice(0, 1));
+      logAudit('Смяна на категория (навършени ' + CHILD_AGE_LIMIT + ' г.)',
+        'карта ' + (prev.card_no || '') + ' — ' + prev.name + ': ' + msgs.join(' '), diff);
+      // Категорията е в снимката за мобилното приложение (v2.4.76).
+      if (typeof deps.scheduleOnlineSync === 'function') deps.scheduleOnlineSync();
+      return { before: String(prev.category), category, messages: msgs, borrowBlocked };
     })
   );
   ipcMain.handle('readers:create', /** @param {unknown} e @param {IpcArg<'readers:create'>} r @returns {IpcReply<'readers:create'>} */ (e, r) =>
@@ -675,6 +1010,13 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
         /* Личните съобщения до читателя (v2.4.82) си отиват с него — изрично,
            а не само по каскадата от readers. */
         db.prepare('DELETE FROM reader_messages WHERE reader_id = ?').run(id);
+        /* Регистърът на напомнянията (v2.4.96, Н7) пази ТЕКСТА на писмото —
+           „Уважаем(а) Иван Петров…“, заглавията и сумата. notice_log няма
+           външен ключ към readers (колоната е от преди каскадите), тоест без
+           този ред изтритият читател оставаше с писмата си в базата —
+           точно името, което „Изтрий“ трябва да махне. Заличаването по ОРЗД
+           ги трие по същия начин (handlers/gdpr.js). */
+        db.prepare('DELETE FROM notice_log WHERE reader_id = ?').run(id);
         db.prepare('DELETE FROM readers WHERE id = ?').run(id);
         if (typeof activate === 'function') {
           for (const bookId of setAside) {
@@ -752,3 +1094,13 @@ module.exports = function registerReadersHandlers(ipcMain, deps) {
     }
   });
 };
+/* Н2 (v2.4.96): правилото „навършил 14 г.“ — за таблото (handlers/dashboard.js),
+   за да казва дословно същото число като филтъра в „Читатели“, и за тестовете. */
+module.exports.CHILD_CATEGORY = CHILD_CATEGORY;
+module.exports.READER_CATEGORIES = READER_CATEGORIES;
+module.exports.turned14Cutoff = turned14Cutoff;
+module.exports.turns14On = turns14On;
+module.exports.readerAge14 = readerAge14;
+module.exports.countAge14 = countAge14;
+module.exports.TURNED14_SQL = TURNED14_SQL;
+module.exports.CHILD_NO_BIRTH_SQL = CHILD_NO_BIRTH_SQL;

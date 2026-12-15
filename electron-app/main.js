@@ -14,6 +14,10 @@ const { autoUpdater } = require('electron-updater');
 
 let db;
 let CURRENT_USER = '';
+/* По-нова схема, забелязана ДОКАТО програмата работи (v2.4.96, т. 7) — виж run()
+   и handlers/network.js. null = всичко е наред. */
+/** @type {number | null} */
+let DB_SCHEMA_OUTDATED = null;
 
 // Фиксиран курс на БНБ, същият като в интерфейса.
 const EUR_RATE = 1.95583;
@@ -353,7 +357,16 @@ function initDb() {
      оставя -wal/-shm до него), преди schema.sql и преди старите backfill-и
      по-долу. Виж дългата бележка при самата функция за какво беше измерено, че се
      случва, когато проверката стои по-късно. */
-  assertSchemaNotNewer();
+  const versionAtOpen = assertSchemaNotNewer();
+  /* ОБНОВЯВАНЕ НА ОБЩАТА БАЗА ПРИ ДРУГИ СВЪРЗАНИ КОМПЮТРИ (v2.4.96, т. 7). Тази
+     версия ще вдигне схемата, а другите компютри с по-стара програма ще откажат
+     да работят, докато не се обновят. Дотук това ставаше без дума. */
+  if (isNetwork && versionAtOpen > 0 && versionAtOpen < CURRENT_SCHEMA_VERSION && !approveSharedSchemaUpgrade(versionAtOpen)) {
+    try { db.close(); } catch (e) { /* затворена */ }
+    const declined = /** @type {Error & { code?: string }} */ (new Error('Обновяването на общата база е отложено.'));
+    declined.code = 'UPGRADE_DECLINED';
+    throw declined;
+  }
   // WAL разчита на споделена памет (mmap) между процесите, която не работи надеждно през
   // мрежови дялове (SMB/CIFS) — там rollback journal (DELETE) е по-безопасният избор по
   // документацията на SQLite. По-дългият busy_timeout дава повече време за изчакване вместо
@@ -416,6 +429,7 @@ function initDb() {
     theme: "TEXT DEFAULT '1'",
     scan_sound: 'INTEGER DEFAULT 1',
     catalog_folder: 'TEXT',
+    catalog_publisher: 'TEXT',   // v2.4.96 — виж catalogAutoHere()
     gh_user: 'TEXT',
     gh_repo: 'TEXT',
     gh_branch: "TEXT DEFAULT 'main'",
@@ -726,7 +740,7 @@ function initDb() {
    е 8 — тоест последният ред на runMigrations() (изравняването за база, стигнала
    дотук без нито една регистрирана миграция) беше недостижим, а коментарът
    по-горе вече не описваше кода. Държи се изрично равна на последната миграция. */
-const CURRENT_SCHEMA_VERSION = 19;
+const CURRENT_SCHEMA_VERSION = 20;
 const MIGRATIONS = [
   // v2 — колони за защита на ЕГН/№ ЛК на читателите с обща парола (виж
   // "Защита на лични данни" по-долу): pdp_salt (сол за извеждане на ключа) и
@@ -1166,6 +1180,25 @@ const MIGRATIONS = [
         + ' годишни комплекта е попълнен като „български“ (досега програмата не питаше за език и Дневникът '
         + 'ги броеше в Раздел Б като „други“). Ако някое списание е на друг език — сменете го в картона на изданието.');
     }
+  } },
+  /* v20 (v2.4.96) — основите за Н5 и Н7 (предложенията от прегледа на Koha
+     26.05/26.11, одобрени от потребителя).
+     1. notice_log.channel получава стойност „приложение“ — напомнянето, изпратено
+        като лично съобщение в мобилното приложение. Наборът на колоната се пази
+        от тригер (db/enum-triggers.js), а тригерите се пресъздават само в
+        миграция — затова е номерирана миграция, а не идемпотентно допълване като
+        колоните на онлайн достъпа: без нея новата стойност би била отказана от
+        стария тригер в заварена база.
+     2. notice_log.body и notice_log.employee — текстът на писмото и служителят
+        (регистърът на напомнянията); account_lines.employee — служителят, приел
+        или начислил сумата (дневният отчет на касата). Заварените редове остават
+        с NULL — нищо не се измисля.
+     ВНИМАНИЕ ПРИ ОБЩА МРЕЖОВА БАЗА: версията на схемата става 20, тоест работно
+     място с по-стара програма отказва да я отвори, докато не бъде обновено. */
+  { version: 20, run: () => {
+    applyEnumTriggers(db);
+    ensureColumns('notice_log', { body: 'TEXT', employee: 'TEXT' });
+    ensureColumns('account_lines', { employee: 'TEXT' });
   } }
 ];
 /* Пазач НАПРЕД по версия на схемата (одит v2.4.18, преглед на поправките от
@@ -1224,6 +1257,27 @@ function assertSchemaNotNewer(late) {
   err.dbPath = path.join(resolveDbDir(), 'library.db');
   throw err;
 }
+/* Пита, преди тази версия да обнови общата база, ако в момента са свързани
+   компютри с ДРУГА версия на програмата (виж initDb). true = продължи. */
+function approveSharedSchemaUpgrade(fromVersion) {
+  const mine = app.getVersion();
+  const others = NET.othersSync().filter(o => o.version !== mine);
+  if (!others.length) return true;
+  const choice = dialog.showMessageBoxSync({
+    type: 'warning', noLink: true,
+    buttons: ['Изход', 'Обнови базата'],
+    defaultId: 0, cancelId: 0,
+    title: 'Обновяване на общата база данни',
+    message: 'InvLib v' + mine + ' ще обнови общата база данни (схема ' + fromVersion + ' → ' + CURRENT_SCHEMA_VERSION + ').',
+    detail: 'В момента с нея работят и: ' + require('./network-presence').describeOthers(others) + '.\n\n'
+      + 'След обновяването тези компютри ще спрат да записват и ще трябва да бъдат обновени до v' + mine
+      + ' — работата, която не е записана там, ще трябва да се въведе наново.\n\n'
+      + '• „Изход“ — нищо не се променя. Помолете колегите да запишат и затворят програмата, после я пуснете отново.\n'
+      + '• „Обнови базата“ — продължава сега. Инсталаторът на новата версия е и в общата папка, '
+      + 'в подпапка „invlib-obnovyavane“, ако обновлението е изтеглено от тази програма.'
+  });
+  return choice === 1;
+}
 function runMigrations() {
   // Повторение на пазача под прозореца на initDb() — виж дългата бележка горе.
   const from = assertSchemaNotNewer(true);
@@ -1275,6 +1329,33 @@ require('./handlers/db-location')(ipcMain, {
   logAudit, getCurrentUser: () => CURRENT_USER
 });
 
+/* ---------------- Работа в локална мрежа (v2.4.96) ----------------
+   Свързаните компютри, връзката с мрежовата папка, промените от другите
+   компютри, по-новата схема и дългите операции — виж handlers/network.js.
+   Не прави нищо, когато базата е в локалната папка по подразбиране. */
+const NET = require('./handlers/network')(ipcMain, {
+  app, shell, getDb: () => db, getMainWindow: () => mainWindow, run, resolveDbDir, dbIsNetwork,
+  getCurrentUser: () => CURRENT_USER, schemaVersion: CURRENT_SCHEMA_VERSION, logToFile,
+  logAudit: (a, d) => logAudit(a, d),
+  onSchemaNewer: (v) => {
+    DB_SCHEMA_OUTDATED = v;
+    logToFile('warn', 'Базата е обновена до схема ' + v + ' от друг компютър, докато програмата работи — действията са спрени.');
+  },
+  /* app.quit(), не app.exit(): затварянето минава по обичайния път — каталог,
+     копие при затваряне, затваряне на базата — и чак тогава тръгва наново. */
+  relaunch: () => { app.relaunch(); app.quit(); }
+});
+/* Дългите операции, които заключват общата база за дълго — другите компютри
+   виждат „внос на данни от 14:02“, докато чакат (т. 9). */
+const BUSY_CHANNELS = {
+  'import:run': 'внос на данни',
+  'inventorySessions:close': 'приключване на инвентаризация',
+  'reset:wipe': 'изтриване на всички данни',
+  'exportAll:run': 'пълен износ на данните',
+  'authorMark:fillApply': 'попълване на авторски знаци'
+};
+const busyIpcMain = NET.busyIpc(BUSY_CHANNELS);
+
 /* ---------------- Резервни копия ----------------
    Извадени в handlers/backup.js (Фаза 4, стъпка 1 от разбиването на монолита
    main.js на модули по домейн) — самостоятелен домейн, никой друг код не
@@ -1290,6 +1371,9 @@ const backupHandlers = require('./handlers/backup')(ipcMain, {
      за отказа да се възстанови копие от по-нова версия на програмата (иначе
      assertSchemaNotNewer спира програмата ВЕЧЕ след подмяната на базата). */
   readConfig, updateConfig, currentSchemaVersion: CURRENT_SCHEMA_VERSION,
+  /* defaultDbDir/dbIsNetwork — от v2.4.96 (т. 1): при обща база всеки компютър
+     пази и СВОЕ копие за деня на собствения си диск (виж mirrorToLocal). */
+  defaultDbDir, dbIsNetwork,
   /* getCurrentUser — от v2.4.65, заради реда „базата беше заменена с копие от…“,
      който успешното възстановяване вече вписва в НОВАТА база (дотук се вписваше
      само при провал, тоест възстановената база мълчеше за собствената си
@@ -1385,8 +1469,10 @@ function createWindow() {
      разработчика (виж DEV_SITE_URL в src/views/settings.js) и, докато този
      списък беше празен, линкът тихо не правеше нищо — открито при проверка
      след жалба, че „сайтът от Настройки не се отваря“. Само за адреси ТОЧНО
-     от списъка (не префикс, не поддомейн) и само https. */
-  const ALLOWED_EXTERNAL_URLS = new Set(['https://invlib.com/']);
+     от списъка (не префикс, не поддомейн) и само https. От v2.4.96 в
+     списъка е и сайтът на разработчика (DEV_AUTHOR_URL в settings.js; знакът
+     на разработчика в лентата и в „Настройки“ води натам). */
+  const ALLOWED_EXTERNAL_URLS = new Set(['https://invlib.com/', 'https://phdigital.eu/']);
   win.webContents.setWindowOpenHandler(({ url }) => {
     /* Отварянето в нов прозорец се отказва винаги. Пропускането към браузъра е
        ОГРАНИЧЕНО (одит v2.4.14 + поправка v2.4.57): в програмата няма нито
@@ -1700,7 +1786,15 @@ function initAutoUpdate(win) {
   autoUpdater.on('update-available', (info) => send('update:status', { state: 'available', version: info.version }));
   autoUpdater.on('update-not-available', () => send('update:status', { state: 'not-available' }));
   autoUpdater.on('download-progress', (p) => send('update:status', { state: 'downloading', percent: Math.round(p.percent) }));
-  autoUpdater.on('update-downloaded', (info) => send('update:status', { state: 'downloaded', version: info.version }));
+  autoUpdater.on('update-downloaded', (info) => {
+    send('update:status', { state: 'downloaded', version: info.version });
+    /* При обща база инсталаторът се копира и в общата папка (v2.4.96, т. 7):
+       другите компютри се обновяват оттам — без интернет и без да чакат своята
+       проверка. Не спира и не бави нищо. */
+    NET.shareInstaller(info && info.downloadedFile).then((dest) => {
+      if (dest) send('update:status', { state: 'downloaded', version: info.version, shared: dest });
+    }, () => {});
+  });
   autoUpdater.on('error', (err) => send('update:status', { state: 'error', message: err.message }));
   autoUpdater.checkForUpdates().catch(err => console.error('Автообновяване:', err.message));
 }
@@ -1935,6 +2029,8 @@ app.whenReady().then(() => {
   scheduleStartupOnlineSync();
   mainWindow = createWindow();
   initAutoUpdate(mainWindow);
+  /* Работа в мрежа (v2.4.96) — само при обща база; не хвърля. */
+  try { NET.start(); } catch (err) { console.error('Следенето на мрежовата папка не тръгна:', err.message); }
   /* ДНЕВНОТО АВТОМАТИЧНО КОПИЕ — СЛЕД ПРОЗОРЕЦА (v2.4.64, измерване на старта).
      ==========================================================================
      ДОТУК autoBackupIfNeeded() стоеше четири реда ПРЕДИ createWindow() и цялата
@@ -1998,6 +2094,12 @@ app.whenReady().then(() => {
      библиотекаря това изглежда като „щраквам иконата и не се случва нищо".
      Проверено: повредена база → 0 прозореца, 0 диалога, процесът виси.
      Затова тук: разбираемо съобщение, точния технически текст в дневника, и изход. */
+  /* „Изход“ на въпроса за обновяване на общата база (v2.4.96) — не е грешка. */
+  if (err && err.code === 'UPGRADE_DECLINED') {
+    logToFile('info', 'Обновяването на общата база е отложено по избор — програмата се затваря.');
+    app.exit(0);
+    return;
+  }
   const detail = (err && err.message) ? err.message : String(err);
   try { logToFile('error', 'Стартирането пропадна: ' + detail); } catch (e) { /* дневникът е последната ни грижа тук */ }
   /* Прекласифициране (одит v2.4.21). Между двата пазача старият код изпълнява СВОЯ
@@ -2068,6 +2170,11 @@ app.whenReady().then(() => {
         + '(„Настройки“ → „Обновяване“ → „Провери сега“ на обновен компютър показва коя е тя).\n'
         + '• НЕ възстановявайте резервно копие и НЕ преименувайте library.db — това би изтрило '
         + 'работата, въведена с по-новата версия.'
+        /* От v2.4.96 обновеният компютър оставя инсталатора в общата папка. */
+        + (err.isNetwork && NET.installerDirIfAny()
+          ? '\n\nИнсталаторът на новата версия е в общата папка:\n' + NET.installerDirIfAny()
+            + '\nПуснете го от там — не е нужен интернет.'
+          : '')
         + (err.isNetwork
           /* Прозорецът изобщо не се отваря, тоест „Настройки“ → „Работа в мрежа“ е
              недостижимо: работно място, насочено към споделената папка, няма как да
@@ -2164,6 +2271,7 @@ const ONLINE_QUIT_FLUSH_MS = 5000;
    общо, не сбора от двете. */
 const CATALOG_QUIT_PUBLISH_MS = 12000;
 app.on('window-all-closed', () => {
+  NET.stop();
   stopAutoBackupTimer();
   stopOnlineTimer();
   /* НАСРОЧЕНОТО ИЗПРАЩАНЕ КЪМ МОСТА (v2.4.83). Промяна от последната минута
@@ -2236,6 +2344,12 @@ function finishQuit() {
 }
 
 /* ---------------- Помощни функции ---------------- */
+/** „14:02“ от ISO време — за изречения като „прави внос от 14:02“. */
+function clockOf(iso) {
+  const d = new Date(String(iso || ''));
+  if (Number.isNaN(d.getTime())) return '—';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
 function friendlyDbError(err) {
   const m = err.message || '';
   if (err.code === 'SQLITE_CONSTRAINT_UNIQUE' || m.includes('UNIQUE constraint failed')) {
@@ -2253,7 +2367,26 @@ function friendlyDbError(err) {
     return 'Задължително поле липсва.';
   }
   if (err.code === 'SQLITE_BUSY' || err.code === 'SQLITE_BUSY_SNAPSHOT' || m.includes('database is locked')) {
+    /* Кой държи базата (v2.4.96, т. 9) — ако другият компютър е обявил дълга операция. */
+    const busy = NET.isNetwork() ? NET.othersSync().filter(o => o.op) : [];
+    if (busy.length) {
+      return 'Базата е заета: ' + busy.map(o => 'компютърът ' + o.host + (o.user ? ' (' + o.user + ')' : '')
+        + ' прави „' + o.op.text + '“ от ' + clockOf(o.op.since)).join('; ')
+        + '. Изчакайте да свърши и опитайте пак — нищо не е записано от това действие.';
+    }
     return 'Друг компютър записва в базата данни в момента — изчакайте малко и опитайте пак.';
+  }
+  /* ПРЕКЪСНАТА ВРЪЗКА С МРЕЖОВАТА ПАПКА (v2.4.96, т. 2). Дотук стигаше суровото
+     „disk I/O error“. При обща база това почти винаги е мрежата. */
+  if (/^SQLITE_(IOERR|CANTOPEN)/.test(String(err.code || '')) || /disk I\/O error|unable to open database file/i.test(m)) {
+    if (NET.isNetwork()) {
+      NET.noteIoError();
+      return 'Връзката с мрежовата папка с базата данни е прекъсната (или дискът не отговаря). Действието '
+        + 'не е завършено. Проверете мрежата и компютъра с общата папка. Програмата следи сама и ще каже, '
+        + 'когато връзката се върне.';
+    }
+    return 'Файлът на базата данни не може да бъде прочетен или записан (' + m + '). Проверете диска и дали '
+      + 'антивирусната програма не го държи.';
   }
   if (m.includes('no such column') || m.includes('no such table')) {
     return 'Базата данни не е напълно обновена за тази версия на програмата. Затворете и рестартирайте програмата; ако грешката продължи, пишете за поддръжка. (' + m + ')';
@@ -2263,6 +2396,13 @@ function friendlyDbError(err) {
 /** Отговорът на канал: { ok: true, data } или { ok: false, error }.
     @template T @param {() => T} fn @returns {IpcResult<T>} */
 function run(fn) {
+  /* Друг компютър обнови базата до по-нова версия, докато тази програма
+     работи (v2.4.96, т. 7). Старият код не бива да пише в нея по стария начин —
+     затова всяко следващо действие се отказва с ясно изречение. */
+  if (DB_SCHEMA_OUTDATED != null) {
+    return { ok: false, error: 'Друг компютър обнови общата база до по-нова версия на InvLib. Тази програма е '
+      + 'по-стара и спря да записва, за да не развали данните. Затворете я и обновете InvLib на този компютър.' };
+  }
   try {
     return { ok: true, data: fn() };
   } catch (err) {
@@ -2271,8 +2411,10 @@ function run(fn) {
   }
 }
 function logAudit(action, detail, diff) {
-  db.prepare('INSERT INTO audit_log (user, action, detail, diff) VALUES (?, ?, ?, ?)')
+  const info = db.prepare('INSERT INTO audit_log (user, action, detail, diff) VALUES (?, ?, ?, ?)')
     .run(CURRENT_USER || '', action, detail || '', diff && diff.length ? JSON.stringify(diff) : null);
+  // Собственият ред не е „промяна от друг компютър“ (handlers/network.js, т. 3).
+  NET.noteOwnAudit(info.lastInsertRowid);
 }
 // Сравнява старите и новите стойности само на посочените полета и връща онези, които
 // реално са се променили — за одитната следа (action_logs.diff в Koha), не целия ред.
@@ -2359,7 +2501,7 @@ ipcMain.handle('settings:noticeDefaults', /** @returns {IpcReply<'settings:notic
 require('./handlers/categories')(ipcMain, { getDb: () => db, run, logAudit, scheduleCatalogWrite });
 /* Авторски знак — предлага знака по фамилията от таблица, внесена от файл на
    самата библиотека (програмата не носи таблицата, виж модула). */
-require('./handlers/author-mark')(ipcMain, {
+require('./handlers/author-mark')(busyIpcMain, {
   getDb: () => db, run, logAudit, dialog, getMainWindow: () => mainWindow, fs, path,
   importers: require('./importers'),
   /* v2.4.71 (находка М6): груповото попълване на авторски знак сменя
@@ -2382,7 +2524,8 @@ const { BOOK_SELECT, BOOK_FIELDS, checkRecordLimit } = require('./handlers/books
      каталог СИНХРОННО и вписва провала в дневника, точно както отчисляването
      (afterBookWritten в handlers/books.js). И двете са hoisted function
      declarations по-долу в този файл, затова подаването им тук е безопасно. */
-  scheduleCatalogWrite, flushCatalogWrite, normalizeScanCode
+  scheduleCatalogWrite, flushCatalogWrite, normalizeScanCode,
+  catalogAutoHere   // v2.4.96, т. 8 — на компютър, който не публикува, вписването не пипа папката на каталога
 });
 
 /* ---------------- Контрол на авторитетните данни ----------------
@@ -2434,7 +2577,7 @@ require('./handlers/kdbf')(ipcMain, { getDb: () => db, run, yearOf });
 /* Съгласуване на фондовите числа (v2.4.57) — сравнява ключовете, по които
    различните екрани броят фонда, и казва на библиотекаря КОГА и ЗАЩО се
    разминават. Виж дългата бележка в handlers/fund-check.js. */
-require('./handlers/fund-check')(ipcMain, { getDb: () => db, run, logAudit, yearOf });
+require('./handlers/fund-check')(ipcMain, { getDb: () => db, run, logAudit, yearOf, today }); // today — Н9 (v2.4.96): „дата на вписване в бъдещето“ по местния ден
 
 /* ---------------- Читатели ---------------- */
 require('./handlers/readers')(ipcMain, {
@@ -2446,6 +2589,12 @@ require('./handlers/readers')(ipcMain, {
      по чл. 17 (handlers/gdpr.js). Модулът има резервен път през
      require('./loans'), но зависимостта трябва да се вижда тук. */
   activateHoldOnReturn: (bookId) => activateHoldOnReturn(bookId),
+  /* v2.4.96 (Н2): при смяна на категорията на дете, навършило 14 г., картонът
+     казва как ще се сменят срокът, лимитът и продълженията — по ИСТИНСКИТЕ
+     правила от handlers/circ-rules.js. Те се регистрират по-долу, затова се
+     подават обвити в стрелкова функция (изпълнява се чак при смяната, когато
+     const-ът отдавна е инициализиран — същото като closedDaysBetween на актовете). */
+  circRule: (category) => circRule(category),
   /* v2.4.71 (находка М4): изтриването на читател, което освобождава заделена
      книга, я прави „налична“ — и онлайн каталогът трябва да го разбере (при
      заличаването по ОРЗД същото вече става в handlers/gdpr.js). */
@@ -2467,7 +2616,10 @@ require('./handlers/print')(ipcMain, {
 /* ---------------- Читателска сметка (Koha: accountlines) ----------------
    amount > 0 = начислено (дължи се), amount < 0 = платено. Балансът е SUM(amount).
    Не е касов модул — само дневник на движенията + квитанция за печат. */
-require('./handlers/account')(ipcMain, { getDb: () => db, run, logAudit, today });
+/* getCurrentUser (v2.4.96, Н5): всеки ред в сметката пази служителя, който го е
+   записал — дневният отчет на касата разделя приетите пари по служител. Getter,
+   защото CURRENT_USER се сменя от лентата горе. */
+require('./handlers/account')(ipcMain, { getDb: () => db, run, logAudit, today, getCurrentUser: () => CURRENT_USER });
 
 /* ---------------- Предложения за покупка от читатели (Koha: suggestions) ----------------
    заявено → одобрено → поръчано → получено/отказано. При „получено" може да се закачи
@@ -2617,7 +2769,7 @@ require('./handlers/dashboard')(ipcMain, {
 });
 
 /* ---------------- Инвентаризация ---------------- */
-require('./handlers/inventory-sessions')(ipcMain, {
+require('./handlers/inventory-sessions')(busyIpcMain, {
   getDb: () => db, run, logAudit, pctRequired, naturalLoss, normalizeScanCode,
   /* v2.4.69 (К2): намерен „липсващ“ и приключена проверка с липси сменят
      наличността на сайта. */
@@ -2631,7 +2783,15 @@ require('./handlers/inventory-sessions')(ipcMain, {
    ползва все още неизвадената "Настройки" (settings:noticeDefaults). */
 const { DEFAULT_NOTICE_SUBJECT, DEFAULT_NOTICE_BODY, DEFAULT_NOTICE_SMS, NOTICE_PLACEHOLDERS } =
   require('./handlers/notices')(ipcMain, {
-    getDb: () => db, run, today, LOAN_SELECT, EUR_RATE, isValidEmail, shell, effectiveDaysLate
+    getDb: () => db, run, today, LOAN_SELECT, EUR_RATE, isValidEmail, shell, effectiveDaysLate,
+    /* v2.4.96 (Н7): регистърът на напомнянията пази кой служител е отпечатал или
+       изпратил писмото, а изпращането в приложението оставя ред в одитната следа. */
+    getCurrentUser: () => CURRENT_USER, logAudit,
+    /* v2.4.96 (Н7, „Изпрати и в приложението“): вратата на онлайн достъпа (кодът
+       за активация) и насрочването на изпращането към моста. И двете идват от
+       handlers/online-access.js, регистриран ПО-ГОРЕ в този файл — тук вече са
+       готови стойности, не обвивки. */
+    onlineActivated, scheduleOnlineSync
   });
 
 /* ---------------- МЗС ---------------- */
@@ -2680,7 +2840,7 @@ require('./handlers/links')(ipcMain, { getDb: () => db, run, logAudit });
    стъпка 36). Цел: читалище с изоставена стара база (АБ, iLib, чужд Excel)
    да мине на тази програма без преписване на ръка.
    ============================================================================ */
-require('./handlers/data-import')(ipcMain, {
+require('./handlers/data-import')(busyIpcMain, {
   getDb: () => db, run, logAudit, dialog, getMainWindow: () => mainWindow, fs, path, BOOK_FIELDS, today, cnSortKey,
   EUR_RATE,
   /* v2.4.69 (К2): внесените книги дотук не стигаха до сайта, а екранът
@@ -2730,7 +2890,7 @@ require('./handlers/audit')(ipcMain, {
    checkDbFile е sqliteProblem() на handlers/backup.js: предпазното копие преди
    изтриването се проверява със същата функция, с която се проверява всяко
    друго резервно копие, вместо с нейно второ копие. */
-require('./handlers/reset')(ipcMain, {
+require('./handlers/reset')(busyIpcMain, {
   app, fs, path, getDb: () => db, run, logAudit, resolveDbDir, resolveDbPath,
   checkDbFile: backupHandlers.checkDbFile, getCurrentUser: () => CURRENT_USER,
   /* Копието преди изтриването се прави от САМИЯ модул за резервни копия
@@ -2743,7 +2903,7 @@ require('./handlers/reset')(ipcMain, {
 /* ---------------- Пълен износ на данните (CSV в ZIP) ----------------
    Изнася ВСЯКА таблица от базата, а не само четирите, за които имаше износ.
    Личните данни се пазят вътре в самия модул — виж дългия коментар там. */
-require('./handlers/export-all')(ipcMain, {
+require('./handlers/export-all')(busyIpcMain, {
   getDb: () => db, logAudit, today, dialog, getMainWindow: () => mainWindow, fs, csvCell
 });
 
@@ -3187,6 +3347,27 @@ function catalogShrinkBlock(file, n) {
       + 'изтрити данни, възстановено старо копие). ') + exit;
   return { published, now: n, message };
 }
+/* КОЙ КОМПЮТЪР ПУБЛИКУВА КАТАЛОГА (v2.4.96, т. 8).
+   (а) Папката на онлайн каталога е настройка в БАЗАТА, тоест обща за всички
+       компютри. При обща база всеки компютър пишеше katalog.json и пускаше git
+       — двойна работа, а на компютър, където този път не съществува (C:\katalog
+       е само на единия), всяко вписване завършваше с предупреждение.
+   (б) Затова може да се посочи ЕДИН компютър (settings.catalog_publisher), който
+       пише и публикува автоматично. Другите не пишат автоматично, но бутоните в
+       „Онлайн каталог“ работят навсякъде — изричното действие е на човека.
+   (в) Празно = всеки компютър, както досега; локална база — винаги „тук“. */
+function catalogAutoHere() {
+  let shared = false;
+  try { shared = dbIsNetwork(); } catch (e) { shared = false; }
+  if (!shared || !db) return true;
+  try {
+    const s = db.prepare('SELECT catalog_publisher FROM settings WHERE id = 1').get();
+    const who = s && s.catalog_publisher ? String(s.catalog_publisher) : '';
+    return !who || who.toLowerCase() === NET.selfHost().toLowerCase();
+  } catch (e) {
+    return true;
+  }
+}
 function writeCatalogIfConfigured(opts) {
   let folder = null;
   try {
@@ -3197,6 +3378,9 @@ function writeCatalogIfConfigured(opts) {
       return { written: false };
     }
     folder = s.catalog_folder;
+    /* Автоматичният запис — само на компютъра, който публикува (т. 8). Ръчните
+       бутони подават { manual: true } и пишат навсякъде. */
+    if (!(opts && (opts.manual || opts.force)) && !catalogAutoHere()) return { written: false, skipped: true };
     const file = path.join(s.catalog_folder, 'katalog.json');
     const payload = catalogPayloadNow();
     const n = payload.items.length;
@@ -3390,6 +3574,7 @@ flushCatalogWrite.lastWrite = catalogWriteState;
    второ сглобяване. Връща { blocked, message } или null. Подава се през самата
    функция, както lastWrite, за да не се пипа регистрацията на модула. */
 flushCatalogWrite.wouldBlock = function catalogWriteWouldBlock() {
+  if (!catalogAutoHere()) return null;   // тук не се пише автоматично (т. 8)
   try {
     const s = db.prepare('SELECT catalog_folder FROM settings WHERE id = 1').get();
     if (!s || !s.catalog_folder) return null;
@@ -3426,5 +3611,6 @@ require('./handlers/shelves')(ipcMain, {
    (виж CATALOG_PUBLISH_DIRT); publishOnQuit — публикуването при затваряне. */
 const { startAutoPushTimer, stopAutoPushTimer, warnUnpublishedCatalogOnQuit, publishOnQuit } = require('./handlers/catalog')(ipcMain, {
   getDb: () => db, run, logAudit, dialog, getMainWindow: () => mainWindow, fs, path, execFile,
-  csvCell, flushCatalogWrite, buildCatalogPayload: catalogPayloadNow, catalogJsonText, catalogChanges, app
+  /* catalogAutoHere — v2.4.96, т. 8: автоматичното публикуване само от посочения компютър. */
+  csvCell, flushCatalogWrite, buildCatalogPayload: catalogPayloadNow, catalogAutoHere, catalogJsonText, catalogChanges, app
 });

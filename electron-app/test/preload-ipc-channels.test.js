@@ -104,11 +104,13 @@ test('абонаментите в preload.js слушат точно канал�
   /* Обратната посока на горното: onUpdateStatus/onAutoStatus не минават през
      invoke и няма кой да ги провери. Имената тук са тези, които main.js и
      handlers/backup.js подават на webContents.send. */
-  assert.deepEqual([...preload.listened].sort(), ['app:userChanged', 'backup:autoStatusChanged', 'update:status']);
+  assert.deepEqual([...preload.listened].sort(), ['app:userChanged', 'backup:autoStatusChanged', 'db:externalChange',
+    'db:schemaNewer', 'net:status', 'update:status']);
 
   const fs = require('fs');
   const path = require('path');
-  const sources = ['main.js', path.join('handlers', 'backup.js')]
+  /* handlers/network.js — от v2.4.96 (работа в мрежа). */
+  const sources = ['main.js', path.join('handlers', 'backup.js'), path.join('handlers', 'network.js')]
     .map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
   for (const channel of preload.listened) {
     assert.ok(sources.includes(`'${channel}'`),

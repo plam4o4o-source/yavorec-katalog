@@ -196,16 +196,35 @@ test('3. инвентарен номер — прескочен, зает от �
   ids.b10 = q('SELECT id FROM books WHERE inv_number = 10').id;
 
   // Второ работно място взима № 11, докато формата тук стои отворена.
+  // От v2.4.96 предложеният (непипнат) номер се заменя със следващия свободен,
+  // а човекът получава прозорец, който не изчезва сам (номерът може вече да е
+  // написан върху книгата).
   await openNewBookForm();
   assert.equal(h.$('#bookF [name=inv_number]').value, '11');
   ok(await h.api.books.create({ title: 'От другия компютър', inv_number: 11, register_date: T, price: 1 }), 'другото работно място');
   h.type('#bookF [name=title]', 'Закъснялата');
+  h.hooks.confirmAnswer = true;
+  const nAsk = h.hooks.confirms.length;
+  ts = await saveBookForm();
+  assert.ok(ts.some(t => t.msg === 'Книгата е добавена.'), JSON.stringify(ts));
+  await h.settle();
+  const said = h.hooks.confirms.slice(nAsk).join('\n');
+  assert.match(said, /Инв\. № 11 междувременно беше зает от друго работно място \(„От другия компютър“\)\. Книгата е вписана под следващия свободен номер — инв\. № 12/, said);
+  assert.match(said, /Ако вече сте написали 11 върху книгата, поправете го на 12/);
+  assert.equal(q("SELECT inv_number FROM books WHERE title = 'Закъснялата'").inv_number, 12);
+  assert.match(lastAudit('Нов документ').detail, /инв\. № 12 — Закъснялата \(предложеният инв\. № 11 беше зает междувременно/);
+  assert.equal(q('SELECT next_inv_number FROM settings').next_inv_number, 13);
+  { const late = q("SELECT id FROM books WHERE title = 'Закъснялата'").id; await h.api.books.delete(late); await h.api.books.delete(late); }
+
+  // Номер, въведен НА РЪКА и вече зает — остава отказ: човекът е избрал точно него.
+  await openNewBookForm();
+  h.type('#bookF [name=inv_number]', '11');
+  h.type('#bookF [name=title]', 'Ръчният номер');
   ts = await saveBookForm();
   assert.ok(ts.some(t => t.type === 'err' && /Инв\. № 11 вече е зает от „От другия компютър“/.test(t.msg)), JSON.stringify(ts));
-  assert.ok(ts.some(t => /Затворете и отворете формата отново/.test(t.msg)));
   assert.equal(h.modalOpen(), true, 'формата остава отворена с попълнените полета');
-  assert.equal(h.$('#bookF [name=title]').value, 'Закъснялата');
-  assert.equal(q("SELECT COUNT(*) AS n FROM books WHERE title = 'Закъснялата'").n, 0);
+  assert.equal(h.$('#bookF [name=title]').value, 'Ръчният номер');
+  assert.equal(q("SELECT COUNT(*) AS n FROM books WHERE title = 'Ръчният номер'").n, 0);
   await h.clickButton('Отказ', '#modal footer');
   ids.b11 = q('SELECT id FROM books WHERE inv_number = 11').id;
 

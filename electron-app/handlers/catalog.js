@@ -573,6 +573,8 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
   /** @param {{ startup?: boolean }} [opts] */
   async function autoPushTick(opts) {
     const o = opts || {};
+    /* При обща база публикува само посоченият компютър (v2.4.96, т. 8). */
+    if (typeof deps.catalogAutoHere === 'function' && !deps.catalogAutoHere()) return;
     try {
       const s = getDb().prepare('SELECT catalog_folder FROM settings WHERE id = 1').get();
       if (!s || !s.catalog_folder) {
@@ -690,6 +692,7 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
      отговаря самата файлова система. */
   const SESSION_START = Date.now();
   function unpublishedCatalogChange() {
+    if (typeof deps.catalogAutoHere === 'function' && !deps.catalogAutoHere()) return null;   // т. 8
     const s = getDb().prepare('SELECT catalog_folder FROM settings WHERE id = 1').get() || {};
     if (!s.catalog_folder || !isGitRepo(s.catalog_folder)) return null;
     const file = path.join(s.catalog_folder, 'katalog.json');
@@ -955,7 +958,7 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
              впише първата пробна книга.
          (в) Резултатът пътува до екрана (`write`), а редът в следата казва и
              дали записът е минал, спрян или неуспешен. */
-      const w = flushCatalogWrite() || {};
+      const w = flushCatalogWrite({ manual: true }) || {};
       logAudit('Онлайн каталог', 'папка за автоматичен запис: ' + folder
         + (w.blocked ? ' — първият запис е СПРЯН от предпазителя (публикувани ' + w.published + ', в тази база '
           + w.now + '); публикуваният katalog.json е оставен непроменен'
@@ -1021,7 +1024,7 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
     const s = getDb().prepare('SELECT catalog_folder FROM settings WHERE id = 1').get();
     if (!s || !s.catalog_folder) return { ok: false, error: 'Първо изберете папка (git clone на хранилището).' };
     const seen = dataVersionNow();
-    const w = flushCatalogWrite();
+    const w = flushCatalogWrite({ manual: true });
     try { assertCatalogWriteOk(w); }
     catch (err) { noteAutoPush(err.message); return { ok: false, error: err.message }; }
     rememberDbSeen(seen);   // М5: файлът току-що е сглобен от базата — таймерът няма нужда да го прави пак
@@ -1056,7 +1059,7 @@ module.exports = function registerCatalogHandlers(ipcMain, deps) {
       if (!s || !s.catalog_folder) throw new Error('Първо изберете папка за автоматичен запис.');
       const force = !!(opts && opts.force);
       const seen = dataVersionNow();
-      const w = force ? flushCatalogWrite({ force: true }) : flushCatalogWrite();
+      const w = force ? flushCatalogWrite({ force: true, manual: true }) : flushCatalogWrite({ manual: true });
       assertCatalogWriteOk(w);
       rememberDbSeen(seen);   // М5: вж. DB_SEEN
       if (force && w.forced) {

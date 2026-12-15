@@ -4,7 +4,9 @@
 // там (Koha: serials — prediction pattern, силно облекчен за мащаба на една
 // читалищна библиотека: само следващата очаквана дата, без пълен календар от
 // предвидени броеве и без рекламации).
-const { isValidIsoDate } = require('../security-utils');
+const { isValidIsoDate, rowFingerprint, assertUnchanged } = require('../security-utils');
+/* Т. 6 (v2.4.96): отпечатък на картона на изданието — виж periodicals:update. */
+const periodicalRev = (row) => rowFingerprint(row, Object.keys(row).sort());
 // Ключовете на фонда се пишат на едно място — виж db/fund-sql.js.
 const F = require('../db/fund-sql');
 
@@ -488,6 +490,7 @@ module.exports = function registerPeriodicalsHandlers(ipcMain, deps) {
       const db = getDb();
       const p = db.prepare('SELECT * FROM periodicals WHERE id = ?').get(id);
       if (!p) return null;
+      p._rev = periodicalRev(p);
       const { year, years } = resolveIssueYear(db, id, opts && opts.year);
       p.issue_years = years;
       p.issue_year = year;
@@ -535,6 +538,11 @@ module.exports = function registerPeriodicalsHandlers(ipcMain, deps) {
          периодичността или бележката. Двата картона ставаха нередактируеми.
          Правилото е: не може да се ПРЕИМЕНУВА в съществуващо заглавие; заварен
          дубликат, чието заглавие не се пипа, продължава да се води. */
+      /* Т. 6 (v2.4.96): двама редактират един картон — вторият не заличава първия. */
+      if (p && p._rev) {
+        const cur = db.prepare('SELECT * FROM periodicals WHERE id = ?').get(p.id);
+        if (cur && periodicalRev(cur) !== p._rev) assertUnchanged(cur, p._rev, Object.keys(cur).sort(), 'Изданието е променено');
+      }
       const prevTitle = db.prepare('SELECT title FROM periodicals WHERE id = ?').get(p.id);
       if (!prevTitle || titleKey(prevTitle.title) !== titleKey(row.title)) assertNoDuplicate(db, row, p.id);
       /* ПРЕИМЕНУВАНЕТО НОСИ СЛЕДА ЗА ДОКУМЕНТИТЕ ВЪВ ФОНДА (одит v2.4.61, находка 21).

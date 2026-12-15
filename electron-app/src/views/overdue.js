@@ -89,8 +89,15 @@ async function renderOver(keepWindow) {
      документи, чакащи акт по чл. 30, т. 5 — те са приключени заемания и по
      построение вече НЕ са просрочени. Ако панелът висеше само на непразния
      списък, щеше да изчезне точно в деня, в който всичко останало е наред. */
+  /* РЕГИСТЪРЪТ НА НАПОМНЯНИЯТА (v2.4.96, Н7) се отваря оттук — до бутоните,
+     с които напомнянията се пращат, — и в двете разклонения: в деня, в който
+     няма нито едно просрочие, въпросът „какво пратихме на Иванов миналия
+     месец“ пак има отговор, а той е точно в регистъра. */
+  const regBtn = '<button class="btn" onclick="openNoticeLog()" title="Изпратените и отпечатаните напомняния — дата, читател, '
+    + 'канал, служител и самият текст">Регистър на напомнянията</button>';
   if (!rows.length) {
     $('#view').innerHTML = '<div class="empty"><h3>Няма просрочени заемания</h3><p>Всички заети документи са в срок.</p></div>'
+      + `<div class="toolbar" style="justify-content:center">${regBtn}</div>`
       + '<div id="ovLost"></div>';
     paintLostPanel();
     return;
@@ -106,6 +113,7 @@ async function renderOver(keepWindow) {
     <div class="toolbar">
       <button class="btn pri" onclick="openReminders()">Напомняния (имейл и SMS)</button>
       <button class="btn" onclick="printOverdueNotices()">Печат на напомняния / PDF</button>
+      ${regBtn}
     </div>
     <div class="wrap"><table class="ledger"><thead><tr><th>Читател</th><th>Инв. №</th><th>Заглавие</th>
       <th>Срок</th><th>Дни</th><th>Обезщетение</th><th style="width:260px"><span class="vh">Действия</span></th></tr></thead>

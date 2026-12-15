@@ -56,6 +56,8 @@ const LOST_CHARGE_TYPE = 'обезщетение за изгубен докум�
    преименуват от миграция 18 в main.js — по бележката, която chargeOverdueFine
    пише от v2.4.61 насам („Забава …“), тоест само редове, писани от програмата. */
 const LATE_FEE_CHARGE_TYPE = 'забава';
+/* Каналът на напомняне, изпратено в мобилното приложение (v2.4.96, Н7). */
+const NOTICE_CHANNEL_APP = 'приложение';
 
 const ENUM_COLUMNS = [
   /* „изгубен“ (v2.4.56) — състоянието на документ, който читателят НЕ е върнал.
@@ -110,7 +112,11 @@ const ENUM_COLUMNS = [
      консуматор — handlers/dnevnik.js подминава всичко извън „читалня“, „дома“ и
      „заемане“, — затова новият вид се добавя тук, а не се пренатоварва стар. */
   { table: 'events', col: 'kind', values: ['заемане', 'връщане', 'подновяване', 'читалня', 'дома', EVENT_KIND_LOST], notNull: true },
-  { table: 'notice_log', col: 'channel', values: ['имейл', 'печат', 'копиране', 'SMS'] },
+  /* „приложение“ (v2.4.96, Н7): напомнянето, изпратено като лично съобщение в
+     мобилното приложение на читател с онлайн достъп. То е напомняне като всяко
+     друго — таблото („без изпратено напомняне“) и регистърът на напомнянията го
+     броят, — затова е стойност на същата колона, а не отделен дневник. */
+  { table: 'notice_log', col: 'channel', values: ['имейл', 'печат', 'копиране', 'SMS', NOTICE_CHANNEL_APP] },
   { table: 'housebound_profiles', col: 'frequency', values: ['седмично', 'двуседмично', 'месечно'] },
   /* „ежедневно“ (v2.4.61) — периодичността на ВЕСТНИКА, тоест на най-често
      срещаната периодика в едно читалище („Труд“, „24 часа“, „Телеграф“). Дотук
@@ -178,5 +184,5 @@ function applyEnumTriggers(db) {
 
 module.exports = {
   ENUM_COLUMNS, applyEnumTriggers,
-  BOOK_STATUS_LOST, EVENT_KIND_LOST, LOST_CHARGE_TYPE, LATE_FEE_CHARGE_TYPE
+  BOOK_STATUS_LOST, EVENT_KIND_LOST, LOST_CHARGE_TYPE, LATE_FEE_CHARGE_TYPE, NOTICE_CHANNEL_APP
 };

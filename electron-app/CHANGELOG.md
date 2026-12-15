@@ -11,6 +11,212 @@ automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
 
+## v2.4.96
+
+**BG:** **Седем неща, взети от прегледа на новото в Koha 26.05 и 26.11: дете, навършило 14 г.,
+касов отчет за деня, регистър на напомнянията (и напомняне в приложението), бележки за качеството в
+картона на книгата, сигнатура и отдел в списъка на липсите, какво отива навън при търсене по ISBN и
+„Покажи паролата“.** Всяко е пренесено към нашите правила (Наредба № 3, ЗЗЛД/ОРЗД, евро), не е
+преписано — номерата на Koha са в скоби, за справка.
+
+> **Споделена база на няколко компютъра:** това издание вдига версията на базата
+> (миграция 20). Обновете **всички** работни места — по-старата версия отказва да
+> отвори вече обновена база, за да не я повреди. Миграцията добавя към регистъра на
+> напомнянията текста на писмото, служителя и канала „приложение“, а към редовете в
+> читателската сметка — служителя, който ги е записал. Заварените напомняния и
+> плащания остават без текст и без служител (програмата го казва така, не измисля).
+> Вписаното досега не се променя.
+
+**Дете, навършило 14 години** (Koha 26.05, bug 41814; 26.11, bug 42112). Читател в категория
+„дете до 14 г.“, който по датата на раждане вече е навършил 14 г., се вижда: на таблото (плочка
+**„Навършили 14 г.: N“** — и в класическото, и в новото), с филтър **„навършили 14 г.“** в
+„Читатели“ и с бележка в картона. Децата без дата на раждане се броят отделно — за тях не може да се
+провери. Роден на 29 февруари навършва на 28 февруари в невисокосна година; броенето е по
+местната дата. Бутонът **„Смени категорията“** в картона показва правилата на новата категория (срок,
+брой документи, продължения), иска изричен избор за онлайн достъпа (остава или се отменя —
+съгласието за него е дал родителят), отбелязва съгласието по чл. 47, ал. 2 само ако читателят се е
+подписал сам и оставя гаранта (или го маха по ваш избор). Казва и последиците: без собствено
+съгласие гишето ще откаже заемане, а писмото по чл. 43 вече отива до самия читател. В одитната
+следа остава един ред „преди → след“. **Нищо не се сменя само.** Отпечатаният картон иска подписа на
+родителя само за категорията „дете до 14 г.“ — дотук го искаше винаги, щом в картона има гарант.
+
+**Касов отчет за деня или периода** (Koha 26.11 cash-up, bugs 33501, 40445). Всеки ред в
+читателската сметка пази служителя от лентата горе; квитанцията и известието носят името му под
+„Библиотекар“. Прозорецът „Плащане“ казва на чие име се записват парите и предупреждава, ако не е
+избран служител (с бутон „Избери служител“). Нова справка **„Готови справки“ → „Касов отчет за
+период“** — по подразбиране днес, с „От дата“, „До дата“ и бутон „Днес“: всяко плащане (час, № на
+квитанцията, читател, сума, служител, за какво), сбор **по служител** и **по вид** (забава,
+обезщетение за изгубен документ, обезщетение, годишна такса, друго, аванс — по същото правило
+„най-старото задължение първо“ като сметката), анулираните квитанции в периода с причината и кой ги
+е приел, и отделна бележка за плащанията без служител („неизвестен служител“ — записани преди
+v2.4.96 или при празна лента). Разпечатката завършва с „Приети по документи“, „Преброени в касата“,
+„Разлика“ и подписи „Касиер“ и „Приел“. Отчет, чиито сборове не се връзват, не се връща.
+
+**Регистър на напомнянията и напомняне в приложението** (Koha 26.11, bug 33260). Всяко напомняне —
+отпечатано, изпратено по имейл, копирано или за SMS — пази **текста точно както е тръгнал** и
+служителя. „Просрочени“ → **„Регистър на напомнянията“**: последните 30 дни (и 90 дни, година,
+всички), филтър по читател и канал; дата и час, читател, степен, канал, документи, служител.
+„Преглед“ показва записания текст, а **„Отпечатай отново“** го печата дословно с „КОПИЕ на
+напомняне от …“ — копието не е ново напомняне (влиза в одитната следа, не в регистъра). За
+заварените редове без текст програмата казва „текстът не е пазен“ и предлага „Сглоби ново писмо с
+днешните данни“ — то е ново напомняне. **„Изпрати и в приложението“** (само за читател с онлайн
+достъп — съгласие и ПИН — и при включен онлайн достъп) праща същия текст като лично съобщение в
+мобилното приложение и го вписва с канал „приложение“; таблото го брои като изпратено напомняне.
+Писмо над 2 000 знака се съкращава по документи („… и още N“), сумата и подписът остават, и екранът
+го казва. „Забрави (ОРЗД)“ и „Изтрий“ трият и текста (а името на заличения — и от чужди писма, където
+е родител), анонимизирането трие напомнянията на вече изтрити читатели, а „Пълен износ“ при
+заключена защита не изнася текста.
+
+**Бележки за качеството в картона на книгата** (Koha 26.11, bug 43025). Лента най-отгоре в картона:
+няма УДК; няма цена (не и при дарение с изрично обявена нулева стойност); няма авторски знак;
+латиница в сигнатурата или в знака (когато записът е на кирилица); нечетима или бъдеща дата на
+вписване; без партида. Всеки ред казва какво да се направи и има бутон **„Към полето“**. Важните
+(засягат КДБФ) са отбелязани. Отчисленият документ получава само бележките за датата и партидата.
+След „Запиши“ програмата казва кое е поправено и кое остава. Правилата са същите като в „Проверка на
+данните“, където има и нова находка
+„… записа имат бележки за качеството на описанието“.
+
+**Сигнатура и отдел в списъка на липсите** (Koha 26.05, bugs 38946, 41126). Протоколът от
+инвентаризация и прозорецът след приключване изреждат липсващите с колони **„Сигнатура“**
+(попълнената, иначе УДК + авторски знак) и **„Отдел“**, в реда на рафта — по отдел, после по
+сигнатура, числата като числа („В 9“ преди „В 84“). Така преди акта по чл. 30, т. 6 се обикалят
+рафтовете, вместо да се търси по инвентарен номер. Броят, стойността и „ОБЩО“ не се сменят;
+протоколът се побира на A4 и подписите не остават сами.
+
+**Какво отива навън при търсене по ISBN** (Koha 26.11, bug 30759). Под бутона „Търси“ стои: навън
+отива само ISBN — към Google Books и Open Library, а при „SRU…“ към сървъра от „Настройки“ (по
+подразбиране Library of Congress) — без данни за читатели и без името на библиотеката.
+
+**„Покажи паролата“** (Koha 26.05, bug 24949). Око до всяко поле за парола — десетте в „Настройки“ и
+прозорците за отключване на защитата, ръчното криптирано копие и възстановяването от него.
+Екранният четец го чете „Покажи паролата“/„Скрий паролата“, работи с клавиатура, не изпраща формата,
+а паролата се скрива отново при затваряне на прозореца. Контрастът е проверен във всички стилове.
+
+**Работа в локална мрежа — девет подобрения при обща база.** Всичко работи само когато базата е в
+мрежова папка; самостоятелният компютър не вижда разлика.
+1. **Копие и на всеки компютър:** дневното копие се пази и на диска на всеки свързан компютър
+   („backups-obshta-baza“, последните 14 дни) — и когато друг компютър го е направил.
+2. **Прекъсната връзка:** индикатор в лявата лента и лента „Връзката … е прекъсната“; програмата
+   проверява на 20 s и казва, когато се върне. Вместо „disk I/O error“ — изречение; ако действие не е
+   завършило, след връщането се предлага рестарт.
+3. **Промени от друг компютър:** „Друг компютър записа промени: „Нов документ“ — инв. № 513 (Мария)“ и
+   бутон „Обнови екрана“; таблото се опреснява само. Собствените записи не се броят.
+4. **„Провери мрежовата папка“:** облачна ли е, скорост на запис и четене, работи ли заключването.
+   При избор на облачна папка (OneDrive, Google Drive, Dropbox) за базата програмата предупреждава и
+   иска изричен избор.
+5. **Свързани компютри:** „Настройки“ → „Работа в мрежа“ ги изрежда (служител, версия, дълга операция).
+   Преди възстановяване от копие, изтриване на всички данни и „Инсталирай и рестартирай“ се пита.
+6. **Защита от презаписване** и за „Настройки“, шаблоните, партидите, периодиката и номенклатурите.
+   Непипнатият „Следващ инвентарен номер“ вече не се връща назад от стара форма.
+7. **Обновяване:** въпрос, преди новата версия да обнови общата база, ако работят компютри със стара;
+   изтегленото обновление се копира в „invlib-obnovyavane“ в общата папка; стара програма, отворена
+   по време на обновяването, спира да записва и казва защо.
+8. **Онлайн каталогът от един компютър:** „Само от този компютър“ — другите не пишат и не публикуват
+   автоматично (бутоните в „Онлайн каталог“ работят навсякъде).
+9. **„Изчаква се базата данни…“:** при действие, което чака друг компютър, с това кой какво прави
+   („Компютърът PC-2 (Мария) прави „внос на данни“ от 14:02“); същото и в съобщението при „заета база“.
+
+**Инвентарният номер при два компютъра.** Ако двама отворят „Нов документ“ едновременно, формите
+предлагат един и същ номер. Който запише втори, вече не получава отказ: щом номерът е непипнатото
+предложение на програмата, книгата се вписва под **следващия свободен номер** (без дупка в
+поредицата) и прозорец казва новия номер — с напомняне да се поправи, ако е написан върху книгата.
+Важи и за „Запиши и нов“ и „+ Още екземпляр“. Ръчно въведен зает номер продължава да се отказва.
+В дневника остава кой номер е бил предложен и кой е взет.
+
+**Сайт на разработчика.** „Настройки“ → „Помощ и обратна връзка“ показва под сайта на програмата
+и **сайта на разработчика — phdigital.eu**. Натам водят и знакът на разработчика под картата и в
+лявата лента. Отваря се в браузъра на компютъра. Пропуска се само точно този адрес, както при
+invlib.com: близки адреси (http, поддомейн, с добавки) не стигат до браузъра.
+
+**Подготовка за цифров подпис (Smart App Control в Windows 11).** От тази версия сглобяването може
+да подпише **всеки** изпълним файл, не само инсталатора: самата програма, деинсталатора, приставките
+на инсталатора, библиотеките на Chromium, `elevate.exe` и модула на базата данни. Двата излишни
+`.node` файла вече не влизат в пакета. Подготвени са два пътя — Azure Artifact Signing и SignPath
+Foundation (безплатен за проекти с отворен код; кандидатстването е подадено). Докато подписът не
+бъде одобрен, изданията **остават неподписани** и Smart App Control може да ги спира. Как да се
+провери и какво да се направи — в наръчника, 14.1. Нищо в работата на програмата не се променя.
+
+**Остава.** Падащото меню „Категория“ в картона още сменя категорията **без** бележките на „Смени
+категорията“ (правилата, онлайн достъпа, съгласието и гаранта). За дете, навършило 14 г., ползвайте
+бутона „Смени категорията“.
+
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 718 теста в UTC и 2 718 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в дванадесет файла `test/*-v2496.test.js` —
+по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа, връзката към сайта на разработчика инвентарния номер при два компютъра и работата в мрежа (два файла). Схемата е 20.
+
+**EN:** **Seven things taken from a review of what is new in Koha 26.05 and 26.11: a child who has
+turned 14, a cash report for the day, a register of reminders (and a reminder in the app),
+quality notes on the book record, call number and department in the missing list, what leaves the
+computer on an ISBN search, and "Show password".** Each is adapted to our rules (Regulation No. 3,
+GDPR, euro); Koha bug numbers are given for reference.
+
+> **Shared database on several computers:** this release raises the database version
+> (migration 20). Update **all** workstations — an older version refuses to open an
+> already upgraded database so as not to damage it. The migration adds the letter text,
+> the employee and an "app" channel to the reminder register, and the employee to account
+> lines. Existing reminders and payments stay without text or employee, and the program
+> says so. Nothing already recorded changes.
+
+- **Turned 14** (Koha 26.05 bug 41814; 26.11 bug 42112): a "child under 14" whose birth date says
+  14 is shown on the dashboard ("Turned 14: N"), by a Readers filter and on the card (children
+  without a birth date are counted apart; 29 February counts on 28 February). **"Change category"**
+  shows the new rules, asks explicitly about online access, records art. 47 (2) consent only if the
+  reader signed personally, keeps or removes the guarantor, and logs one "before → after" audit
+  line. Nothing changes by itself. The printed card asks for a parent's signature only for the
+  "child under 14" category.
+- **Cash report** (Koha 26.11 cash-up, bugs 33501, 40445): every account line keeps the employee;
+  receipts and notices show the name under "Librarian"; the payment dialog says who the payment is
+  recorded for. **Ready reports → "Cash report for a period"** (today by default): each payment, totals
+  by employee and by type (same oldest-debt-first rule as the account), voided receipts with reason,
+  payments with no employee listed apart; the printout ends with received / counted / difference
+  and cashier / receiver signatures.
+- **Reminder register** (Koha 26.11 bug 33260): every reminder keeps the exact text and the employee.
+  **Overdue → "Reminder register"** (last 30 days, filter by reader and channel), "View", "Print again"
+  as a marked COPY (not a new reminder); old rows without text say so and offer a new letter with
+  today's data. **"Send to the app too"** for readers with online access sends the same text as a
+  personal message (over 2,000 characters it is shortened by documents, keeping the sum and
+  signature). GDPR "Forget" and Delete remove the text; anonymisation removes reminders of deleted
+  readers; full export with protection locked omits it.
+- **Quality notes on the book record** (Koha 26.11 bug 43025): missing UDC, price, author mark, Latin
+  letters in the call number or mark, unreadable or future accession date, no batch — each with
+  "Go to field"; after saving, what was fixed and what remains. Same rules as the data check.
+- **Missing list with call number and department** (Koha 26.05 bugs 38946, 41126): the stocktaking
+  protocol and the closing dialog list missing items in shelf order. Totals are unchanged; the
+  protocol fits A4.
+- **ISBN search privacy note** (Koha 26.11 bug 30759): only the ISBN goes to Google Books, Open
+  Library or the SRU server — no reader data and no library name.
+- **Show password** (Koha 26.05 bug 24949): an eye button on every password field, keyboard and
+  screen-reader friendly; the password is hidden again when the dialog closes.
+
+- **Local network — nine improvements for a shared database** (nothing changes on a single computer):
+  (1) every computer also keeps the daily backup on its own disk (last 14 days); (2) a side-bar
+  indicator and a banner when the network folder stops answering, a plain message instead of "disk
+  I/O error", and a restart offer afterwards; (3) "Another computer saved changes …" with "Refresh";
+  the dashboard refreshes itself; (4) "Check the network folder" (cloud folder, speed, file locking),
+  and choosing a cloud folder for the database asks for an explicit decision; (5) a list of connected
+  computers, and a question before restore, wipe and "Install and restart"; (6) overwrite protection
+  for settings, templates, batches, periodicals and authorised values — an untouched "next inventory
+  number" no longer goes back; (7) a question before upgrading the shared database while older
+  versions are connected, the installer is copied to the shared folder, and an older copy that is
+  running stops writing; (8) one computer can be chosen to write and publish the online catalogue;
+  (9) "Waiting for the database…" naming who is doing what.
+- **Inventory number on two computers:** when two people open "New document" at once, the second
+  save no longer fails. If the number was the program's untouched suggestion, the book gets the
+  **next free number** (no gap) and a dialog says so, with a reminder to correct the number written
+  in the book. A taken number typed by hand is still refused. The audit log records both numbers.
+- **Developer website:** Settings → "Help and feedback" now links to **phdigital.eu**, and so does
+  the developer mark there and in the side bar. It opens in the system browser. Only that exact
+  address is allowed through, as with invlib.com.
+- **Code signing preparation (Smart App Control in Windows 11):** the build can now sign **every**
+  executable file, not only the installer (the app, the uninstaller, the installer plug-ins, the
+  Chromium DLLs, `elevate.exe` and the database module). Two stray `.node` files are no longer
+  packaged. Azure Artifact Signing and SignPath Foundation are both wired up. Until signing is
+  approved, releases **remain unsigned**. See handbook section 14.1.
+
+**Still open:** the "Category" drop-down on the reader card still changes the category without the
+"Change category" checks — use the button for a child who has turned 14.
+
+**Tested:** `npm run test:all` — all 8 checks pass: **2,718 tests in UTC and 2,718 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in twelve `test/*-v2496.test.js` files. Schema 20.
+
 ## v2.4.95
 
 **BG:** **Нова визуална система: четири стила, тъмна тема, лични настройки за размер и анимации,

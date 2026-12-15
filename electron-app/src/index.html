@@ -33,10 +33,15 @@
       </div>
       <nav id="nav"></nav>
       <div class="railFoot">
+        <!-- Обща база в мрежова папка (v2.4.96) — скрит при локална база. -->
+        <div id="netIndicator" class="netIndicator" hidden></div>
         <div id="savedIndicator" class="savedIndicator"></div>
         <!-- Знакът на разработчика остава в лентата (v2.4.80), а редът с името и
              версията — само в „Настройки“ (v2.4.79), по искане на автора. -->
-        <img class="devLogo" src="assets/dev-logo.png" alt="Пламен Христов" title="Пламен Христов">
+        <!-- От v2.4.96 знакът води към сайта на разработчика (phdigital.eu) —
+             отваря се в системния браузър през ALLOWED_EXTERNAL_URLS в main.js. -->
+        <a class="devLogoLink" href="https://phdigital.eu/" target="_blank" rel="noopener"
+           title="Пламен Христов — phdigital.eu"><img class="devLogo" src="assets/dev-logo.png" alt="Пламен Христов — сайт на разработчика"></a>
       </div>
     </aside>
     <main id="main">
@@ -56,6 +61,8 @@
           <button id="userBadge" class="userBadge" onclick="chooseEmployeeModal()">Служител: (изберете)</button>
         </div>
       </header>
+      <!-- Връзката с общата база и промените от другите компютри (v2.4.96, views/network.js). -->
+      <div id="netBanner" class="netBanner" hidden></div>
       <section id="view"></section>
     </main>
   </div>
@@ -81,6 +88,8 @@
        (assertive) — вижте toast() в views/core.js. -->
   <div id="toasts" aria-live="polite"></div>
   <div id="toastsTop" aria-live="assertive"></div>
+  <!-- „Изчаква се базата данни…“ — действие, което чака друг компютър (v2.4.96). -->
+  <div id="netWait" class="netWait" role="status" hidden></div>
 
   <!-- Преглед преди печат (v1.71.0). Системният печатен диалог на Windows не
        може да визуализира съдържанието на Electron прозорец („Това приложение
@@ -156,6 +165,7 @@
   <script src="views/av.js"></script>
   <script src="views/data-import.js"></script>
   <script src="views/mobile.js"></script>
+  <script src="views/network.js"></script>
   <script src="views/bootstrap.js"></script>
 </body>
 </html>

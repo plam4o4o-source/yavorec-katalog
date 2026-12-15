@@ -12,10 +12,97 @@
    loans:reminders по-долу — тъкмо това поправиха v2.4.24 и v2.4.25). */
 const { overdueForRows, spreadUnpaidFine } = require('./loans');
 const { authorTitleText } = require('../security-utils'); // Ф7 (v2.4.71) — без двойна точка след инициал
+const { NOTICE_CHANNEL_APP } = require('../db/enum-triggers');
+const { insertReaderMessage, MESSAGE_TEXT_MAX } = require('../online-access');
+
+/* РЕГИСТЪР НА НАПОМНЯНИЯТА (v2.4.96, Н7 — идеята е от Koha 26.11 „Notices
+   management“, bug 33260: списък на генерираните известия с преглед, повторно
+   изпращане и печат).
+   (а) КАКВО СТАВАШЕ ДОТУК. notice_log пазеше само „кога, на кого, коя степен,
+       по какъв канал, колко документа“. Какво е ПИШЕЛО в писмото, не знаеше
+       никой: то се сглобява от текущите просрочени заемания и от сумата към
+       деня, тоест след седмица същото писмо вече не може да се сглоби наново.
+       Нито кой служител го е пратил.
+   (б) ЗАЩО Е ЛОШО. Напомнянето по чл. 43 от Наредба № 3 е документът, с който
+       библиотеката после иска обезщетение и спира заемането. Когато читателят
+       каже „не съм получавал такова писмо“ или „там пишеше друга сума“,
+       библиотекарката трябва да може да покаже ТОЧНО текста — не днешно
+       преизчисление, което вече е различно. А „кой го прати“ е въпросът, който
+       проверяващият задава първо.
+   (в) ЗАЩО ТОЧНО ТАКА. Всяко вписване (печат, имейл, копиране, SMS, приложение)
+       носи `body` — текста, както е отпечатан или изпратен (екранът го подава,
+       защото библиотекарката може да е редактирала писмото преди изпращане), —
+       и `employee`, който се взима ТУК от текущия служител (deps.getCurrentUser),
+       а не от екрана. Каналите notices:list/get дават списъка и текста;
+       повторният печат е от ЗАПИСАНИЯ текст. Текстът носи името на читателя и
+       заглавия — затова „Забрави“ (ОРЗД), анонимизирането и „Пълен износ“ при
+       заключена защита го покриват (handlers/gdpr.js, handlers/export-all.js). */
+/* Таван на записания текст — далеч над всяко истинско писмо (третото напомняне
+   с трийсет заглавия е около 4 000 знака); пази базата от случайно подаден
+   мегабайт, без да реже писма. */
+const NOTICE_BODY_MAX = 100000;
+/* Заглавието на личното съобщение в приложението — едно и също за всяко
+   напомняне, за да го разпознава читателят в списъка си. */
+const APP_NOTICE_TITLE = 'Напомняне за просрочени документи';
+const NOTICE_LIST_LIMIT = 500;
+const NOTICE_CHANNELS = ['печат', 'имейл', 'копиране', 'SMS', NOTICE_CHANNEL_APP];
+
+/* ПИСМОТО В ПРИЛОЖЕНИЕТО Е НАЙ-МНОГО 2 000 ЗНАКА (договорът с моста).
+   Писмото по подразбиране е 600–1 500 знака, но при двайсетина просрочени
+   заглавия минава тавана. Отрязване по средата на реда би оставило „• Под иг“
+   и би изхвърлило сумата и подписа — тоест точно частите, заради които
+   писмото е писмо. Затова се махат РЕДОВЕТЕ ОТ СПИСЪКА („• …“) отзад напред,
+   докато текстът се побере, а на мястото им остава ред „… и още N документа“
+   (заемането и сроковете читателят вижда и в самото приложение). Ако шаблонът
+   е пренаписан без такъв списък и пак е дълъг — реже се на граница на ред и
+   се казва, че текстът е съкратен. И в двата случая обработчикът КАЗВА на
+   екрана, че е съкратил (shortened/dropped), а в регистъра остава точно
+   изпратеният текст. */
+/** @param {string} text @param {number} max @returns {{ text: string, shortened: boolean, dropped: number }} */
+function fitAppText(text, max) {
+  if (text.length <= max) return { text, shortened: false, dropped: 0 };
+  const lines = text.split('\n');
+  const bullets = [];
+  lines.forEach((l, i) => { if (/^\s*•/.test(l)) bullets.push(i); });
+  for (let keep = bullets.length - 1; keep >= 1; keep--) {
+    const dropped = bullets.length - keep;
+    const drop = new Set(bullets.slice(keep));
+    const note = '• … и още ' + dropped + (dropped === 1 ? ' документ' : ' документа')
+      + ' — пълният списък е в библиотеката; заетите документи и сроковете им виждате и в приложението.';
+    const out = [];
+    lines.forEach((l, i) => {
+      if (!drop.has(i)) out.push(l);
+      else if (i === bullets[keep]) out.push(note);
+    });
+    const t = out.join('\n');
+    if (t.length <= max) return { text: t, shortened: true, dropped };
+  }
+  const suffix = '\n…\n[Текстът е съкратен — пълното напомняне е в библиотеката.]';
+  let cut = text.slice(0, max - suffix.length);
+  const nl = cut.lastIndexOf('\n');
+  if (nl > max / 2) cut = cut.slice(0, nl);
+  return { text: cut.trimEnd() + suffix, shortened: true, dropped: 0 };
+}
 
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerNoticesHandlers(ipcMain, deps) {
   const { getDb, run, today, LOAN_SELECT, EUR_RATE, isValidEmail, shell, effectiveDaysLate } = deps;
+  /* Служителят идва от main.js (CURRENT_USER — getter, защото се сменя от
+     лентата горе). Отделните тестове на модула може да не го подават — тогава
+     редът остава без служител (NULL), както заварените. */
+  const currentEmployee = () => {
+    const who = typeof deps.getCurrentUser === 'function' ? String(deps.getCurrentUser() || '').trim() : '';
+    return who || null;
+  };
+  const audit = typeof deps.logAudit === 'function' ? deps.logAudit : () => {};
+  /* Онлайн достъпът (Н7, „Изпрати и в приложението“): вратата е кодът за
+     активация в handlers/online-access.js. Без подадена зависимост (по-стар
+     main.js, отделни тестове) — все едно е изключен: бутонът не се показва,
+     каналът отказва. */
+  const onlineOn = () => {
+    try { return typeof deps.onlineActivated === 'function' && !!deps.onlineActivated(); }
+    catch (e) { return false; }
+  };
 
   const DEFAULT_NOTICE_SUBJECT = 'Просрочени материали от {library}';
   const DEFAULT_NOTICE_BODY =
@@ -196,10 +283,15 @@ module.exports = function registerNoticesHandlers(ipcMain, deps) {
       const fpd = db.prepare('SELECT fine_per_day FROM settings WHERE id = 1').get() || {};
       const perDay = Number(fpd.fine_per_day) || 0;
       /* Гарантът се чете заедно с читателя — виж noticeAddressee по-горе. */
+      /* online_ok (v2.4.96, Н7) — има ли читателят онлайн достъп (съгласие +
+         ПИН), по същото правило като insertReaderMessage в online-access.js.
+         Самият хеш на ПИН-а НЕ излиза към екрана — само да/не. */
       const rows = db.prepare(`
         SELECT l.reader_id, r.name, r.phone, r.email, r.category,
                r.guarantor_name, r.guarantor_relation, r.guarantor_phone, COUNT(*) AS n,
-               MIN(l.date_due) AS oldest_due
+               MIN(l.date_due) AS oldest_due,
+               (COALESCE(r.online_consent, 0) = 1 AND r.online_pin_hash IS NOT NULL
+                 AND TRIM(r.online_pin_hash) <> '') AS online_ok
         FROM loans l JOIN readers r ON r.id = l.reader_id
         WHERE l.date_in IS NULL AND l.date_due IS NOT NULL AND l.date_due < date('now', 'localtime')
         GROUP BY l.reader_id ORDER BY r.name
@@ -214,7 +306,14 @@ module.exports = function registerNoticesHandlers(ipcMain, deps) {
       const days = (v, def) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : def; };
       const d2 = days(s.remind2_days, 14), d3 = days(s.remind3_days, 30);
       const lastNoticeQ = db.prepare(`SELECT level, ts FROM notice_log WHERE reader_id = ? ORDER BY ts DESC LIMIT 1`);
+      /* „Изпрати и в приложението“ (Н7) се предлага само ако онлайн достъпът
+         е активиран за библиотеката И читателят има съгласие и ПИН. Без код за
+         активация полето е false за всички — бутонът не се появява никъде,
+         както е правилото за целия онлайн достъп. */
+      const online = onlineOn();
       for (const r of rows) {
+        r.online_app = online && !!r.online_ok;
+        delete r.online_ok;
         r.loans = detail.filter(d => d.reader_id === r.reader_id);
         /* Начисленото по заемането се ДОБАВЯ (одит v2.4.25). v2.4.24 поправи
            loans:overdue и loans:overdueByReader (печатното писмо), но напомнянията
@@ -261,11 +360,167 @@ module.exports = function registerNoticesHandlers(ipcMain, deps) {
   );
   /* Отбелязва, че напомняне е реално минало към читателя (печат/копиране/поща) —
      така се вижда кой на коя степен е и повторните не се дублират на сляпо. */
-  ipcMain.handle('notices:log', /** @param {unknown} e @param {IpcArg<'notices:log'>} arg @returns {IpcReply<'notices:log'>} */ (e, { reader_id, level, channel, loans_count }) =>
+  /* v2.4.96 (Н7): + `body` — текстът, както е отпечатан/изпратен, и `employee` —
+     текущият служител (взима се тук, не от екрана). Каналът „приложение“ НЕ
+     минава оттук: ред „изпратено в приложението“ без истинско съобщение в
+     reader_messages би бил невярно твърдение в регистъра — за него е
+     notices:sendApp, който пише двете в една транзакция. */
+  const cleanBody = (v) => {
+    if (v == null) return null;
+    const s = String(v).replace(/\r\n?/g, '\n').trim();
+    if (!s) return null;
+    if (s.length > NOTICE_BODY_MAX) {
+      throw new Error('Текстът на напомнянето е твърде дълъг за регистъра (' + s.length + ' знака при най-много '
+        + NOTICE_BODY_MAX + ') — напомнянето не е вписано.');
+    }
+    return s;
+  };
+  const cleanLevel = (v) => { const n = parseInt(/** @type {any} */ (v), 10); return n === 2 || n === 3 ? n : 1; };
+  ipcMain.handle('notices:log', /** @param {unknown} e @param {IpcArg<'notices:log'>} arg @returns {IpcReply<'notices:log'>} */ (e, { reader_id, level, channel, loans_count, body }) =>
     run(() => {
-      getDb().prepare('INSERT INTO notice_log (reader_id, level, channel, loans_count) VALUES (?, ?, ?, ?)')
-        .run(reader_id, level || 1, channel || null, loans_count || 0);
+      if (channel === NOTICE_CHANNEL_APP) {
+        throw new Error('Напомняне в приложението се изпраща с „Изпрати и в приложението“ — то записва и самото '
+          + 'съобщение до читателя. Тук не е вписано нищо.');
+      }
+      getDb().prepare('INSERT INTO notice_log (reader_id, level, channel, loans_count, body, employee) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(reader_id, level || 1, channel || null, loans_count || 0, cleanBody(body), currentEmployee());
       return true;
+    })
+  );
+
+  /* ---------------- Регистър на напомнянията (v2.4.96, Н7) ----------------
+     Списъкът — без самите текстове (те са до няколко хиляди знака на ред, а
+     списъкът е за намиране); текстът идва с notices:get при „Преглед“.
+     Периодът е по МЕСТНАТА дата на записа: ts е datetime('now') в UTC, тоест
+     напомняне, пратено в 00:30 българско време, е „вчера“ в UTC — затова
+     date(ts, 'localtime'), а не substr(ts, 1, 10). По подразбиране — последните
+     30 дни (днес и 29 дни назад). Филтърът по читател е по име (без значение
+     на главни/малки букви) или по номер на карта; заличените читатели остават
+     в регистъра като „(изтрит читател)“ — редът е отчетен, че е изпратено. */
+  const addDaysIso = (d, n) => {
+    const t = new Date(d + 'T00:00:00Z');
+    t.setUTCDate(t.getUTCDate() + n);
+    return t.toISOString().slice(0, 10);   // аритметика върху самата дата, не „сега“ — UTC тук е безопасно
+  };
+  const NOTICE_LIST_COLS = `n.id, n.ts, date(n.ts, 'localtime') AS day, n.reader_id, n.level, n.channel, n.loans_count,
+    n.employee, (n.body IS NOT NULL AND TRIM(n.body) <> '') AS has_body, r.name AS reader_name, r.card_no`;
+  ipcMain.handle('notices:list', /** @param {unknown} e @param {IpcArg<'notices:list'>} [arg] @returns {IpcReply<'notices:list'>} */ (e, arg) =>
+    run(() => {
+      const db = getDb();
+      const a = arg && typeof arg === 'object' ? arg : {};
+      const rawDays = a.days == null || String(a.days) === '' ? 30 : parseInt(String(a.days), 10);
+      if (!Number.isFinite(rawDays) || rawDays < 0 || rawDays > 36600) {
+        throw new Error('Периодът на регистъра не е разпознат — изберете го отново от списъка.');
+      }
+      const days = rawDays;
+      const from = days > 0 ? addDaysIso(today(), -(days - 1)) : null;
+      const channel = a.channel ? String(a.channel) : null;
+      if (channel && !NOTICE_CHANNELS.includes(channel)) {
+        throw new Error('Непознат канал „' + channel + '“ — изберете от списъка.');
+      }
+      const where = [];
+      /** @type {any[]} */
+      const params = [];
+      if (from) { where.push("date(n.ts, 'localtime') >= ?"); params.push(from); }
+      if (channel) { where.push('n.channel = ?'); params.push(channel); }
+      const q = String(a.reader == null ? '' : a.reader).trim().toLocaleLowerCase('bg');
+      if (q) {
+        const ids = db.prepare('SELECT id, name, card_no FROM readers').all()
+          .filter(r => String(r.name || '').toLocaleLowerCase('bg').includes(q)
+            || String(r.card_no == null ? '' : r.card_no).toLocaleLowerCase('bg') === q)
+          .map(r => r.id);
+        if (!ids.length) return { rows: [], days, from, more: false, limit: NOTICE_LIST_LIMIT };
+        where.push('n.reader_id IN (' + ids.map(() => '?').join(',') + ')');
+        params.push(...ids);
+      }
+      const rows = db.prepare(`SELECT ${NOTICE_LIST_COLS}
+        FROM notice_log n LEFT JOIN readers r ON r.id = n.reader_id
+        ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+        ORDER BY n.ts DESC, n.id DESC LIMIT ${NOTICE_LIST_LIMIT + 1}`).all(...params);
+      const more = rows.length > NOTICE_LIST_LIMIT;
+      if (more) rows.length = NOTICE_LIST_LIMIT;
+      for (const r of rows) r.has_body = !!r.has_body;
+      return { rows, days, from, more, limit: NOTICE_LIST_LIMIT };
+    })
+  );
+  const noticeById = (id) => {
+    const row = getDb().prepare(`SELECT ${NOTICE_LIST_COLS}, n.body
+      FROM notice_log n LEFT JOIN readers r ON r.id = n.reader_id WHERE n.id = ?`).get(id);
+    if (!row) throw new Error('Това напомняне вече го няма в регистъра (може да е заличено заедно с читателя).');
+    row.has_body = !!row.has_body;
+    return row;
+  };
+  ipcMain.handle('notices:get', /** @param {unknown} e @param {IpcArg<'notices:get'>} arg @returns {IpcReply<'notices:get'>} */ (e, arg) =>
+    run(() => noticeById(arg && arg.id))
+  );
+  /* ПОВТОРНИЯТ ПЕЧАТ НЕ Е НОВО НАПОМНЯНЕ. Решение (Н7):
+     „Отпечатай отново“ печата ЗАПИСАНИЯ текст — със старата дата, старата сума и
+     старата степен. Ако се впише в notice_log като ново напомняне, то (1) би
+     вдигнало „последно напомняне“ на днес и стълбицата на степените би броила
+     писмо, което не казва нищо ново; (2) таблото („без изпратено напомняне“,
+     handlers/dashboard.js) брои всеки ред от началото на ТЕКУЩОТО просрочие —
+     копие на мартенско писмо, отпечатано днес за нов просрочен документ, би
+     скрило читателя от таблото, без да е уведомен за новото. Затова копието
+     отива в ОДИТНАТА СЛЕДА („Копие на напомняне“ — кой служител, кое
+     напомняне, от коя дата), без името на читателя (следата се пази години, а
+     редът сочи към напомнянето по номер). Ново писмо с днешните данни е
+     отделно действие и се вписва като ново напомняне по обичайния път. */
+  ipcMain.handle('notices:reprinted', /** @param {unknown} e @param {IpcArg<'notices:reprinted'>} arg @returns {IpcReply<'notices:reprinted'>} */ (e, arg) =>
+    run(() => {
+      const row = noticeById(arg && arg.id);
+      if (!row.has_body) {
+        throw new Error('Текстът на това напомняне не е пазен (вписано е преди v2.4.96) — няма какво да се отпечата отново.');
+      }
+      audit('Копие на напомняне', 'напомняне № ' + row.id + ' от ' + bgDate(row.day) + ' (степен ' + (row.level || 1)
+        + ', ' + (row.channel || 'без канал') + ') — отпечатано отново от записания текст; не е вписано като ново напомняне');
+      return { id: row.id };
+    })
+  );
+
+  /* ---------------- „Изпрати и в приложението“ (v2.4.96, Н7) ----------------
+     Същият текст като напомнянето отива като ЛИЧНО СЪОБЩЕНИЕ в мобилното
+     приложение — по същия път и със същите проверки като „Съобщения до
+     читателя“ в картона (insertReaderMessage: съгласие + ПИН, таваните 120/2000
+     знака), и в регистъра остава ред с канал „приложение“. Двете влизат в ЕДНА
+     транзакция: или и съобщението, и редът в регистъра, или нищо — иначе
+     регистърът би твърдял „уведомен“ за съобщение, което не съществува (или
+     обратното: читателят е получил писмо, а стълбицата не го знае).
+     Без код за активация каналът отказва, преди да пипне каквото и да е. */
+  ipcMain.handle('notices:sendApp', /** @param {unknown} e @param {IpcArg<'notices:sendApp'>} arg @returns {IpcReply<'notices:sendApp'>} */ (e, arg) =>
+    run(() => {
+      if (!onlineOn()) {
+        throw new Error('Онлайн достъпът за читатели не е активиран за тази библиотека — напомнянето не е изпратено в приложението.');
+      }
+      const db = getDb();
+      db.exec(`CREATE TABLE IF NOT EXISTS reader_messages (
+        id INTEGER PRIMARY KEY, reader_id INTEGER NOT NULL REFERENCES readers(id) ON DELETE CASCADE,
+        title TEXT, body TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT, withdrawn_at TEXT)`);
+      const original = String((arg && arg.body) == null ? '' : arg.body).replace(/\r\n?/g, '\n').trim();
+      const fit = fitAppText(original, MESSAGE_TEXT_MAX);
+      const level = cleanLevel(arg && arg.level);
+      const loansCount = Math.max(0, parseInt(String((arg && arg.loans_count) || 0), 10) || 0);
+      const out = db.transaction(() => {
+        const msg = insertReaderMessage(db, { readerId: arg && arg.reader_id, title: APP_NOTICE_TITLE, text: fit.text });
+        const noticeId = Number(db.prepare(`INSERT INTO notice_log (reader_id, level, channel, loans_count, body, employee)
+          VALUES (?, ?, ?, ?, ?, ?)`).run(msg.reader.id, level, NOTICE_CHANNEL_APP, loansCount, msg.text, currentEmployee()).lastInsertRowid);
+        return { msg, noticeId };
+      }).immediate();
+      const r = out.msg.reader;
+      audit('Съобщение до читател', r.name + ' (карта ' + (r.card_no || '') + '): съобщение № ' + out.msg.id
+        + ' „' + APP_NOTICE_TITLE + '“ — напомняне № ' + level + ' (регистър на напомнянията, № ' + out.noticeId + ')'
+        + (fit.shortened ? '; текстът е съкратен за приложението' : ''));
+      if (typeof deps.scheduleOnlineSync === 'function') {
+        try { deps.scheduleOnlineSync(); }
+        catch (err) {
+          /* Съобщението е записано и ще тръгне със следващата снимка (по таймера) —
+             провалът на насрочването не го губи, затова не се връща като отказ. */
+          console.error('[напомняне в приложението] насрочването на изпращането не стана:', err && err.message);
+        }
+      }
+      return {
+        notice_id: out.noticeId, message_id: out.msg.id, length: out.msg.text.length,
+        original_length: original.length, shortened: fit.shortened, dropped: fit.dropped
+      };
     })
   );
   // Отваря пощенския клиент на потребителя. Адресът се сглобява тук, за да не се

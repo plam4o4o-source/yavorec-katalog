@@ -25,9 +25,22 @@ module.exports = function registerAvHandlers(ipcMain, deps) {
   ipcMain.handle('av:options', /** @returns {IpcReply<'av:options'>} */ () => run(() => avOptions()));
   // Замества целия списък на една категория наведнъж — редакторът в Настройки подава
   // пълния нов ред на стойностите (ред по ред), затова частични UPDATE-и не са нужни.
-  ipcMain.handle('av:save', /** @param {unknown} e @param {IpcArg<'av:save'>} arg @returns {IpcReply<'av:save'>} */ (e, { category, values }) =>
+  ipcMain.handle('av:save', /** @param {unknown} e @param {IpcArg<'av:save'>} arg @returns {IpcReply<'av:save'>} */ (e, { category, values, before: shownBefore }) =>
     run(() => {
       if (!(category in AV_CATEGORIES)) throw new Error('Непозната номенклатура.');
+      /* ЗАЩИТА ОТ ПРЕЗАПИСВАНЕ (v2.4.96, т. 6). Редакторът записва ЦЕЛИЯ списък —
+         стойност, добавена междувременно от друг компютър, тихо изчезваше. Сега
+         редакторът праща и списъка, какъвто го е видял (`before`); ако в базата
+         вече е друг — отказ с обяснение. Без `before` (стар екран) — както досега. */
+      if (Array.isArray(shownBefore)) {
+        const norm = (arr) => JSON.stringify((arr || []).map(v => [String(v.value || '').trim(), String(v.opac_label || '').trim()]));
+        const now = getDb().prepare('SELECT value, opac_label FROM authorised_values WHERE category = ? ORDER BY sort, value').all(category);
+        if (norm(now) !== norm(shownBefore)) {
+          throw new Error('Списъкът „' + AV_CATEGORIES[category] + '“ е променен от друго работно място, откакто отворихте '
+            + '„Настройки“. Записът е спрян, за да не заличи чуждата промяна. Отворете „Настройки“ наново и '
+            + 'нанесете своите промени върху текущия списък.');
+        }
+      }
       const list = (values || [])
         .map(v => ({ value: String(v.value || '').trim(), opac_label: String(v.opac_label || '').trim() || null }))
         .filter(v => v.value);

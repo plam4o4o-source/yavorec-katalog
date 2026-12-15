@@ -65,12 +65,19 @@ test('registerStatsHandlers registers stats:report and reports:list/run', () => 
   assert.ok(ipcMain.has('reports:run'));
 });
 
-test('reports:list returns the fixed 6-report catalog', async () => {
+/* v2.4.96 (Н5): каталогът вече има СЕДМА справка — „Касов отчет за период“, —
+   първата за период от–до (needsPeriod), не за година. Шестте годишни си остават
+   годишни — това се пази по-долу; касовият отчет се проверява в kasa-v2496.test.js. */
+test('reports:list returns the six annual reports plus the cash report for a period', async () => {
   const { ipcMain } = setup();
   const result = await ipcMain.invoke('reports:list');
-  assert.equal(result.data.length, 6);
+  assert.equal(result.data.length, 7);
   assert.ok(result.data.some(r => r.id === 'annual_ab'));
-  assert.ok(result.data.every(r => r.needsYear === true));
+  const annual = result.data.filter(r => r.id !== 'cash_report');
+  assert.equal(annual.length, 6);
+  assert.ok(annual.every(r => r.needsYear === true && !r.needsPeriod));
+  const cash = result.data.find(r => r.id === 'cash_report');
+  assert.ok(cash && cash.needsPeriod === true && cash.needsYear === false);
 });
 
 test('stats:report aggregates fund/acquisitions/deaccessions/loans/readers for the given year', async () => {

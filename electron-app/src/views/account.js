@@ -37,7 +37,10 @@ async function accountModal(readerId) {
       ${acc.lines.length ? acc.lines.map(l => `<tr><td class="num">${bg(l.date)}</td>
         <td>${esc(l.type || l.kind)}</td>
         <td class="num" style="color:${l.amount > 0 ? 'var(--red)' : 'var(--green)'}">${l.amount > 0 ? '+' : ''}${mny(l.amount)}</td>
-        <td style="font-size:12px">${esc(l.note || '')}</td>
+        <td style="font-size:12px">${esc(l.note || '')}${/* КОЙ Е ЗАПИСАЛ РЕДА (v2.4.96, Н5): служителят
+              от лентата горе в мига на записа — по него касовият отчет разделя
+              приетите пари. Заварените редове нямат служител и тук не пише нищо. */
+          l.employee ? `<div class="hint">${l.kind === 'плащане' ? 'приел' : 'вписал'}: ${esc(l.employee)}</div>` : ''}</td>
         <td>${/* КВИТАНЦИЯ САМО ЗА ПОЛУЧЕНИ ПАРИ (v2.4.71, находка Ч8).
               (а) Бутонът „Квитанция“ стоеше и на ред-начисление и печаташе
                   „КВИТАНЦИЯ № … Начислена сума … Получил: ………“ — касов документ
@@ -98,16 +101,41 @@ async function saveCharge(readerId) {
   if (id != null) { closeModal2(); markSaved(); accountModal(readerId); }
 }
 window.saveCharge = saveCharge;
+/* КОЙ ПРИЕМА ПАРИТЕ — КАЗВА СЕ ПРЕДИ „ПЛАТИ“ (v2.4.96, Н5).
+   (а) Дотук прозорецът не казваше на чие име се записва плащането — и не
+       пазеше: редът в сметката беше без служител.
+   (б) От v2.4.96 касовият отчет разделя приетите пари по служител и касиерът се
+       подписва за своите. Плащане, прието при празна лента „Служител“, излиза в
+       отчета като „неизвестен служител“ — и вечерта никой не отговаря за него.
+   (в) Правилото е в обработчика (account:pay записва служителя от лентата, а
+       при празна — NULL); екранът само казва по-рано на чие име ще се запише и
+       предупреждава, ако няма избран служител, с бутон да се избере. Плащането
+       НЕ се спира: библиотека без вписани служители пак трябва да приема пари. */
 function payAccount(readerId) {
   modal2('Плащане', `
     <form id="payF" onsubmit="return false">
       ${mnyField('Сума', 'amount', { req: 1, min: 0 })}
       ${fld('Бележка', 'note', { val: '' })}
-    </form>`,
+    </form>
+    <div id="payWho"></div>`,
     `<button class="btn" onclick="closeModal2()">Отказ</button>
      <button class="btn pri" onclick="savePayment(${readerId})">Плати</button>`);
+  payWhoFill();
 }
 window.payAccount = payAccount;
+/* Прозорецът се отваря веднага (без да чака отговора), а редът „кой приема“ се
+   попълва след него — бутонът „Плати“ не бива да закъснява заради справка. */
+async function payWhoFill() {
+  const user = await call(window.api.app.getUser());
+  const box = $('#payWho');
+  if (!box) return;
+  const who = String(user || '').trim();
+  box.innerHTML = who
+    ? `<div class="hint">Плащането се записва като прието от <b>${esc(who)}</b> — така излиза в касовия отчет.</div>`
+    : `<div class="note w" style="margin:0">Не е избран служител (лентата горе: „Служител: (изберете)“). Плащането ще се запише
+        без служител и в касовия отчет ще излезе като „неизвестен служител“.
+        <button type="button" class="btn sm" onclick="closeModal2();chooseEmployeeModal()">Избери служител</button></div>`;
+}
 async function savePayment(readerId) {
   const d = formData('#payF');
   if (!d.amount || Number(d.amount) <= 0) return toast('Въведете сума.', 'err');
@@ -180,6 +208,10 @@ function printReceiptLine(lineId) {
       ? 'Квитанцията отразява едно движение по сметката на читателя. Номерът ѝ е поредният номер на движението в регистъра на сметките.'
       : 'Известието уведомява читателя за начислена сума по сметката му. То НЕ е квитанция и не удостоверява плащане. '
         + 'Номерът му е поредният номер на движението в регистъра на сметките.'}</div>
-    ${ssig(isPay ? ['Получил: …………………', 'Библиотекар: …………………'] : ['Запознат(а): …………………', 'Библиотекар: …………………'])}</div>`);
+    ${/* Името на служителя, записал реда (v2.4.96, Н5), стои под линията му —
+          както „УТВЪРДИЛ … /име/“ в актовете (approverLine в core.js). Заварен ред
+          без служител остава с празна линия. */
+      ssig(isPay ? ['Получил: …………………', approverLine('Библиотекар', line.employee, '')]
+        : ['Запознат(а): …………………', approverLine('Библиотекар', line.employee, '')])}</div>`);
 }
 window.printReceiptLine = printReceiptLine;

@@ -51,6 +51,21 @@ interface InvLibApi {
     /** канал „settings:noticeDefaults“ */
     noticeDefaults: IpcMethod<'settings:noticeDefaults'>;
   };
+  net: {
+    /** канал „net:status“ */
+    status: IpcMethod<'net:status'>;
+    /** канал „net:checkFolder“ */
+    checkFolder: IpcMethod<'net:checkFolder'>;
+    /** канал „net:setPublisher“ */
+    setPublisher: IpcMethod<'net:setPublisher'>;
+    /** канал „net:openInstallerDir“ */
+    openInstallerDir: IpcMethod<'net:openInstallerDir'>;
+    /** канал „net:relaunch“ */
+    relaunch: IpcMethod<'net:relaunch'>;
+    onStatus: (...args: any[]) => any;
+    onExternalChange: (...args: any[]) => any;
+    onSchemaNewer: (...args: any[]) => any;
+  };
   dbLocation: {
     /** канал „dbLocation:get“ */
     get: IpcMethod<'dbLocation:get'>;
@@ -225,6 +240,8 @@ interface InvLibApi {
     check: IpcMethod<'fund:check'>;
     /** канал „fund:checkLogged“ */
     checkLogged: IpcMethod<'fund:checkLogged'>;
+    /** канал „fund:recordNotes“ */
+    recordNotes: IpcMethod<'fund:recordNotes'>;
   };
   print: {
     /** канал „print:savePdf“ */
@@ -249,6 +266,10 @@ interface InvLibApi {
     exportCsv: IpcMethod<'readers:exportCsv'>;
     /** канал „readers:mzsHeld“ */
     mzsHeld: IpcMethod<'readers:mzsHeld'>;
+    /** канал „readers:ageCheck“ */
+    ageCheck: IpcMethod<'readers:ageCheck'>;
+    /** канал „readers:changeCategory“ */
+    changeCategory: IpcMethod<'readers:changeCategory'>;
   };
   exportAll: {
     /** канал „exportAll:run“ */
@@ -367,6 +388,14 @@ interface InvLibApi {
   notices: {
     /** канал „notices:log“ */
     log: IpcMethod<'notices:log'>;
+    /** канал „notices:list“ */
+    list: IpcMethod<'notices:list'>;
+    /** канал „notices:get“ */
+    get: IpcMethod<'notices:get'>;
+    /** канал „notices:reprinted“ */
+    reprinted: IpcMethod<'notices:reprinted'>;
+    /** канал „notices:sendApp“ */
+    sendApp: IpcMethod<'notices:sendApp'>;
   };
   loans: {
     /** канал „loans:list“ */
