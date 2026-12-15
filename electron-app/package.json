@@ -73,6 +73,7 @@
       "online-access.js",
       "security-utils.js",
       "db-folder.js",
+      "network-presence.js",
       "bg-holidays.js",
       "local-date.js",
       "mobile-page.js",

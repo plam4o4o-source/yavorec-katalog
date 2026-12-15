@@ -98,6 +98,26 @@ module.exports = function registerDbLocationHandlers(ipcMain, deps) {
       });
       if (canceled || !filePaths[0]) return { ok: false, error: 'Отказано от потребителя.' };
       const newDir = filePaths[0];
+      /* ОБЛАЧНА ПАПКА НЕ Е СПОДЕЛЕНА ПАПКА (v2.4.96, т. 4). OneDrive, Google Drive,
+         Dropbox и подобните дават на всеки компютър СВОЕ копие на файла и после
+         го синхронизират — две работни места пишат в два различни файла, а
+         заключването на SQLite изобщо не минава през облака. Отказ, не само
+         предупреждение: базата се повежда тихо и работата на единия изчезва. */
+      const cloud = require('../network-presence').cloudFolderName(newDir);
+      if (cloud) {
+        const { response } = await dialog.showMessageBox(getMainWindow(), {
+          type: 'warning', noLink: true,
+          buttons: ['Избери друга папка', 'Разбирам риска — ползвай я'],
+          defaultId: 0, cancelId: 0,
+          title: 'Облачна папка',
+          message: 'Папката изглежда като папка на ' + cloud + '.',
+          detail: 'Облачната папка НЕ е споделена папка: всеки компютър работи със свое копие на базата, а '
+            + 'синхронизацията после може да загуби работата на единия или да остави „конфликтно копие“. '
+            + 'За обща база ползвайте споделена папка в локалната мрежа (напр. \\\\КОМПЮТЪР\\InvLib).\n\n'
+            + 'Ако с програмата работи само ЕДИН компютър, облачната папка е безопасна — но тогава не е нужна обща папка.'
+        });
+        if (response === 0) return { ok: false, error: 'Изберете споделена папка в локалната мрежа.' };
+      }
       const oldPath = resolveDbPath();
       const newPath = path.join(newDir, 'library.db');
       if (path.resolve(oldPath) === path.resolve(newPath)) return { ok: false, error: 'Това е текущата папка на базата данни.' };

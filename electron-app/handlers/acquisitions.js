@@ -7,7 +7,9 @@
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerAcquisitionsHandlers(ipcMain, deps) {
   const { getDb, run, logAudit, BOOK_SELECT, yearOf } = deps;
-  const { parseRegisterNo, isValidIsoDate } = require('../security-utils');
+  const { parseRegisterNo, isValidIsoDate, rowFingerprint, assertUnchanged } = require('../security-utils');
+  /* Т. 6 (v2.4.96): отпечатък на целия ред на партидата — виж acquisitions:update. */
+  const acqRev = (row) => rowFingerprint(row, Object.keys(row).sort());
   const { localDate } = require('../local-date');
   /* Същите две помощни функции, както в handlers/deaccession-acts.js:25 – 26:
      `today` не е сред подадените на този модул зависимости, затова се пада към
@@ -30,6 +32,7 @@ module.exports = function registerAcquisitionsHandlers(ipcMain, deps) {
       const db = getDb();
       const acq = db.prepare('SELECT * FROM acquisitions WHERE id = ?').get(id);
       if (!acq) return null;
+      acq._rev = acqRev(acq);
       /* `fund_qty` е ОТЧЕТНАТА бройка и нарочно е отделна от `quantity` на
          BOOK_SELECT. Двете правила са различни по същество и това е умишлено:
            quantity = COALESCE(i.quantity, 0) — НАЛИЧНОСТ за заемане; липсващ ред
@@ -336,6 +339,8 @@ module.exports = function registerAcquisitionsHandlers(ipcMain, deps) {
       const tx = db.transaction(() => {
         const prev = db.prepare('SELECT * FROM acquisitions WHERE id = ?').get(id);
         if (!prev) throw new Error('Партидата не е намерена — вероятно е изтрита от друго работно място.');
+        /* Т. 6 (v2.4.96): двама поправят една и съща партида — вторият не заличава първия. */
+        if (acq && acq._rev && acqRev(prev) !== acq._rev) assertUnchanged(prev, acq._rev, Object.keys(prev).sort(), 'Партидата е променена');
         /* ПОПРАВКАТА НЕ МОЖЕ ДА ИЗНЕСЕ ПАРТИДАТА ИЗВЪН ГОДИНАТА Ѝ (v2.4.61).
            Колоната `year` се попълва ВЕДНЪЖ при завеждането (yearOf(date)) и
            нарочно не се редактира — тя е мястото на реда в регистъра, а номерът

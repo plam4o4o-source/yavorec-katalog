@@ -80,6 +80,8 @@ async function acqForm(acq) {
       <b>не е мълчалива</b>: всяко променено поле влиза в дневника със старата и новата стойност.
       Номерът и годината не се променят — те са мястото на реда в регистъра.</div>` : ''}
     <form id="acqF" onsubmit="return false">
+      ${/* Т. 6 (v2.4.96): отпечатъкът при отварянето — двама не поправят партидата един върху друг. */''}
+      ${edit && acq._rev ? `<input type="hidden" name="_rev" value="${esc(acq._rev)}">` : ''}
       <div class="grid g4">
         ${fld('№ на вписване', 'no', { val: no, req: 1, ro: edit ? 1 : 0 })}
         ${fld('Дата на вписване', 'date', { val: v.date || today(), type: 'date', req: 1 })}

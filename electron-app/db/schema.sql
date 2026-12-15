@@ -940,6 +940,7 @@ CREATE TABLE IF NOT EXISTS settings (
   theme             TEXT DEFAULT '7',      -- '7' = InvLib (нова инсталация); съществуващи бази пазят избора си
   scan_sound        INTEGER DEFAULT 1,      -- звуков сигнал при сканиране (1 = включен)
   catalog_folder    TEXT,
+  catalog_publisher TEXT,                  -- v2.4.96: при обща база — името на компютъра, който публикува каталога автоматично (празно = всеки)
   sru_endpoint      TEXT,     -- SRU каталог за внасяне на записи; празно = LOC по подразбиране
   suspend_per_day   REAL DEFAULT 0,     -- дни преустановено заемане за всеки ден забава; 0 = изключено
   suspend_max       INTEGER DEFAULT 90, -- таван на наказанието в дни

@@ -1029,6 +1029,9 @@ module.exports = function registerBooksHandlers(ipcMain, deps) {
      „няма свързана папка“ ИЛИ „настройката не можа да се прочете“ — и в двата
      случая се връщаме на стария, сигурен път. Грешката не се премълчава. */
   function catalogFolderNow() {
+    /* При обща база с посочен компютър за публикуване (v2.4.96, т. 8) другите
+       компютри не пипат папката на каталога — тя може и да не съществува тук. */
+    if (typeof deps.catalogAutoHere === 'function' && !deps.catalogAutoHere()) return null;
     try {
       const s = getDb().prepare('SELECT catalog_folder FROM settings WHERE id = 1').get();
       return (s && s.catalog_folder) ? String(s.catalog_folder) : null;

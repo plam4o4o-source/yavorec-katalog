@@ -33,6 +33,10 @@ async function checkForUpdatesNow() {
 }
 window.checkForUpdatesNow = checkForUpdatesNow;
 async function installUpdateNow() {
+  /* Т. 5/7 (v2.4.96): новата версия може да обнови общата база — другите компютри
+     спират, докато не се обновят и те. Казва се, преди да се рестартира. */
+  if (typeof window.netConfirmOthers === 'function'
+    && !await window.netConfirmOthers('Обновяването (новата версия може да обнови и общата база)')) return;
   await window.api.app.installUpdate();
 }
 window.installUpdateNow = installUpdateNow;

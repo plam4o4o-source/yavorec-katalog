@@ -1037,6 +1037,18 @@ fieldset legend{font-size:11px; text-transform:uppercase; letter-spacing:.08em; 
 .devCredit img{height:34px; width:auto; flex:0 0 auto}
 .savedIndicator{font-size:11px; color:var(--spineDim); margin-top:8px; text-align:center; display:flex; align-items:center; justify-content:center; gap:5px}
 .savedIndicator .dot{width:6px; height:6px; border-radius:50%; background:var(--green); flex:0 0 auto}
+/* Обща база в мрежова папка (v2.4.96, views/network.js) — индикатор в лентата,
+   лента над раздела и бележка „Изчаква се базата данни…“. Цветовете са тези на
+   .savedIndicator и на .note, тоест вече проверени за контраст във всички стилове. */
+.netIndicator{font-size:11px; color:var(--spineDim); margin-top:2px; text-align:center; display:flex; align-items:center; justify-content:center; gap:5px}
+.netIndicator .dot{width:7px; height:7px; border-radius:50%; background:var(--green); flex:0 0 auto}
+.netIndicator.down .dot{background:var(--red)}
+.netIndicator[hidden], .netBanner[hidden], .netWait[hidden]{display:none}
+.netBanner{padding:10px 30px 0}
+.netBanner .note{margin:0}
+.netWait{position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:95; max-width:min(620px, 92vw);
+  padding:9px 14px; border-radius:6px; background:var(--paper); color:var(--ink); border:1px solid var(--rule2);
+  box-shadow:0 6px 24px rgba(0,0,0,.18); font-size:12.5px; line-height:1.45}
 
 /* ---------- Checkbox полета ----------
    ЕДНО определение (v2.4.54). Дотук .chk се задаваше на ДВЕ места в този файл —

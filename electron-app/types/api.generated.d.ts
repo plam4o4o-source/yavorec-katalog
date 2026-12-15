@@ -51,6 +51,21 @@ interface InvLibApi {
     /** канал „settings:noticeDefaults“ */
     noticeDefaults: IpcMethod<'settings:noticeDefaults'>;
   };
+  net: {
+    /** канал „net:status“ */
+    status: IpcMethod<'net:status'>;
+    /** канал „net:checkFolder“ */
+    checkFolder: IpcMethod<'net:checkFolder'>;
+    /** канал „net:setPublisher“ */
+    setPublisher: IpcMethod<'net:setPublisher'>;
+    /** канал „net:openInstallerDir“ */
+    openInstallerDir: IpcMethod<'net:openInstallerDir'>;
+    /** канал „net:relaunch“ */
+    relaunch: IpcMethod<'net:relaunch'>;
+    onStatus: (...args: any[]) => any;
+    onExternalChange: (...args: any[]) => any;
+    onSchemaNewer: (...args: any[]) => any;
+  };
   dbLocation: {
     /** канал „dbLocation:get“ */
     get: IpcMethod<'dbLocation:get'>;

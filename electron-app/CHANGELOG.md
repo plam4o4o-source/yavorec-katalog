@@ -92,6 +92,30 @@ v2.4.96 или при празна лента). Разпечатката зав�
 Екранният четец го чете „Покажи паролата“/„Скрий паролата“, работи с клавиатура, не изпраща формата,
 а паролата се скрива отново при затваряне на прозореца. Контрастът е проверен във всички стилове.
 
+**Работа в локална мрежа — девет подобрения при обща база.** Всичко работи само когато базата е в
+мрежова папка; самостоятелният компютър не вижда разлика.
+1. **Копие и на всеки компютър:** дневното копие се пази и на диска на всеки свързан компютър
+   („backups-obshta-baza“, последните 14 дни) — и когато друг компютър го е направил.
+2. **Прекъсната връзка:** индикатор в лявата лента и лента „Връзката … е прекъсната“; програмата
+   проверява на 20 s и казва, когато се върне. Вместо „disk I/O error“ — изречение; ако действие не е
+   завършило, след връщането се предлага рестарт.
+3. **Промени от друг компютър:** „Друг компютър записа промени: „Нов документ“ — инв. № 513 (Мария)“ и
+   бутон „Обнови екрана“; таблото се опреснява само. Собствените записи не се броят.
+4. **„Провери мрежовата папка“:** облачна ли е, скорост на запис и четене, работи ли заключването.
+   При избор на облачна папка (OneDrive, Google Drive, Dropbox) за базата програмата предупреждава и
+   иска изричен избор.
+5. **Свързани компютри:** „Настройки“ → „Работа в мрежа“ ги изрежда (служител, версия, дълга операция).
+   Преди възстановяване от копие, изтриване на всички данни и „Инсталирай и рестартирай“ се пита.
+6. **Защита от презаписване** и за „Настройки“, шаблоните, партидите, периодиката и номенклатурите.
+   Непипнатият „Следващ инвентарен номер“ вече не се връща назад от стара форма.
+7. **Обновяване:** въпрос, преди новата версия да обнови общата база, ако работят компютри със стара;
+   изтегленото обновление се копира в „invlib-obnovyavane“ в общата папка; стара програма, отворена
+   по време на обновяването, спира да записва и казва защо.
+8. **Онлайн каталогът от един компютър:** „Само от този компютър“ — другите не пишат и не публикуват
+   автоматично (бутоните в „Онлайн каталог“ работят навсякъде).
+9. **„Изчаква се базата данни…“:** при действие, което чака друг компютър, с това кой какво прави
+   („Компютърът PC-2 (Мария) прави „внос на данни“ от 14:02“); същото и в съобщението при „заета база“.
+
 **Инвентарният номер при два компютъра.** Ако двама отворят „Нов документ“ едновременно, формите
 предлагат един и същ номер. Който запише втори, вече не получава отказ: щом номерът е непипнатото
 предложение на програмата, книгата се вписва под **следващия свободен номер** (без дупка в
@@ -116,8 +140,8 @@ Foundation (безплатен за проекти с отворен код; к�
 категорията“ (правилата, онлайн достъпа, съгласието и гаранта). За дете, навършило 14 г., ползвайте
 бутона „Смени категорията“.
 
-**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 691 теста в UTC и 2 691 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в десет файла `test/*-v2496.test.js` —
-по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа, връзката към сайта на разработчика и инвентарния номер при два компютъра. Схемата е 20.
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 718 теста в UTC и 2 718 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 636); мутационна проверка — **104 мутации, всички уловени** (5 изключени като равностойни, с обяснение; контролната минава). Новите тестове са в дванадесет файла `test/*-v2496.test.js` —
+по един за основите (миграция 20), читателите, касата, напомнянията, фонда, местната дата (тестове в часова зона, в която местният ден се различава от UTC), сглобяването, подписа, връзката към сайта на разработчика инвентарния номер при два компютъра и работата в мрежа (два файла). Схемата е 20.
 
 **EN:** **Seven things taken from a review of what is new in Koha 26.05 and 26.11: a child who has
 turned 14, a cash report for the day, a register of reminders (and a reminder in the app),
@@ -163,6 +187,18 @@ GDPR, euro); Koha bug numbers are given for reference.
 - **Show password** (Koha 26.05 bug 24949): an eye button on every password field, keyboard and
   screen-reader friendly; the password is hidden again when the dialog closes.
 
+- **Local network — nine improvements for a shared database** (nothing changes on a single computer):
+  (1) every computer also keeps the daily backup on its own disk (last 14 days); (2) a side-bar
+  indicator and a banner when the network folder stops answering, a plain message instead of "disk
+  I/O error", and a restart offer afterwards; (3) "Another computer saved changes …" with "Refresh";
+  the dashboard refreshes itself; (4) "Check the network folder" (cloud folder, speed, file locking),
+  and choosing a cloud folder for the database asks for an explicit decision; (5) a list of connected
+  computers, and a question before restore, wipe and "Install and restart"; (6) overwrite protection
+  for settings, templates, batches, periodicals and authorised values — an untouched "next inventory
+  number" no longer goes back; (7) a question before upgrading the shared database while older
+  versions are connected, the installer is copied to the shared folder, and an older copy that is
+  running stops writing; (8) one computer can be chosen to write and publish the online catalogue;
+  (9) "Waiting for the database…" naming who is doing what.
 - **Inventory number on two computers:** when two people open "New document" at once, the second
   save no longer fails. If the number was the program's untouched suggestion, the book gets the
   **next free number** (no gap) and a dialog says so, with a reminder to correct the number written
@@ -179,7 +215,7 @@ GDPR, euro); Koha bug numbers are given for reference.
 **Still open:** the "Category" drop-down on the reader card still changes the category without the
 "Change category" checks — use the button for a child who has turned 14.
 
-**Tested:** `npm run test:all` — all 8 checks pass: **2,691 tests in UTC and 2,691 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in ten `test/*-v2496.test.js` files. Schema 20.
+**Tested:** `npm run test:all` — all 8 checks pass: **2,718 tests in UTC and 2,718 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,636); mutation testing — **104 mutants, all killed** (5 excluded as equivalent, with reasons; the control passes). New tests in twelve `test/*-v2496.test.js` files. Schema 20.
 
 ## v2.4.95
 

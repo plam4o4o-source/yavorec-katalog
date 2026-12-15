@@ -72,6 +72,8 @@ async function periodicalForm(id) {
   if (!langs.includes(lang)) langs.push(lang);
   modal(p ? 'Редакция на периодично издание' : 'Ново периодично издание', `
     <form id="perF" onsubmit="return false">
+      ${/* Т. 6 (v2.4.96): отпечатъкът при отварянето — виж periodicals:update. */''}
+      ${p && p._rev ? `<input type="hidden" name="_rev" value="${esc(p._rev)}">` : ''}
       ${fld('Заглавие', 'title', { val: v.title || '', req: 1 })}
       <div class="grid g3">
         ${fld('Периодичност', 'freq', { type: 'select', opts: PER_FREQ, val: v.freq })}

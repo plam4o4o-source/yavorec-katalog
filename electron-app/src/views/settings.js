@@ -97,6 +97,9 @@ async function renderSetup() {
     ${setupSectionOpen('biblioteka', 'Библиотека', 'Организацията, хората и логото — така, както излизат върху всеки документ за печат.',
       `<span class="chip">${activeEmp ? pl(activeEmp, 'активен служител', 'активни служители') : 'без служители'}</span>`)}
     <form id="stF" data-setup-form onsubmit="return false">
+      ${/* Т. 6 (v2.4.96): отпечатъкът при отварянето и броячът, какъвто е бил — виж settings:update. */''}
+      <input type="hidden" name="_rev" value="${esc(s._rev || '')}">
+      <input type="hidden" name="_next_inv_open" value="${esc(String(s.next_inv_number ?? ''))}">
       <div class="grid g2">
         <div class="card setupCard"><h3 style="margin-top:0">Библиотека</h3>
           ${fld('Организация', 'org', { val: s.org, req: 1 })}
@@ -220,6 +223,7 @@ async function renderSetup() {
       ${setupHow('Текстовете за писмо, SMS и заглавие на напомнянията за просрочени материали (раздел „Просрочени“) се редактират тук. Плейсхолдър във фигурни скоби, напр. <code>{reader}</code>, се заменя автоматично при подготовката на всяко напомняне. Оставете поле празно, за да ползвате текста по подразбиране.')}
       <div class="hint" id="noticePh" style="margin:6px 0 10px;line-height:1.7">зареждане на плейсхолдъри…</div>
       <form id="noticesF" onsubmit="return false">
+        <input type="hidden" name="_rev" value="${esc(s._rev_notices || '')}">
         ${fld('Тема на писмото', 'notice_subject', { val: s.notice_subject || '', hint: 'използва се само за имейл' })}
         ${fld('Текст на писмото', 'notice_body', { type: 'textarea', rows: 9, val: s.notice_body || '' })}
         ${fld('Кратък текст за SMS', 'notice_sms', { type: 'textarea', rows: 2, val: s.notice_sms || '' })}
@@ -327,7 +331,8 @@ async function renderSetup() {
       <div class="toolbar">
         <button class="btn pri" onclick="chooseDbLocation()">Избери мрежова/друга папка…</button>
         ${dbLoc && !dbLoc.isDefault ? '<button class="btn" onclick="resetDbLocation()">Върни към локалната по подразбиране</button>' : ''}
-      </div>`)}
+      </div>
+      <div id="netBox" style="margin-top:12px">зареждане…</div>`)}
     ${setupMore('Ограничения на записите', limits && (limits.limitBooks > 0 || limits.limitReaders > 0)
         ? `документи: ${limits.limitBooks || '∞'} · читатели: ${limits.limitReaders || '∞'}` : 'без ограничение', `
       ${setupHow('Горна граница за броя записи в програмата. <b>0 означава без ограничение.</b> Проверява се само при добавяне на нов запис — вече въведените данни остават достъпни и редактируеми дори ако лимитът бъде намален по-късно.')}
@@ -467,6 +472,7 @@ async function renderSetup() {
   loadCalendarBox();
   loadAutoBackupBox();
   loadOnlineBox();
+  loadNetBox();
 }
 /* ---------------- Онлайн достъп за читатели (v2.4.76) ----------------
    Само по online:status. Без активация — едно поле „Код за активация“ и бутон;
@@ -692,6 +698,16 @@ async function loadAutoBackupBox() {
         <button type="button" class="btn" onclick="clearSecondBackupFolder()">Спри второто копие</button>
       </div></div>`;
   }
+  /* Локалното копие при обща база (v2.4.96, т. 1) — само когато базата е обща. */
+  const loc = st.local || null;
+  if (loc) {
+    const lastLoc = loc.last && loc.last.ok === false
+      ? `⚠ Последното не се получи: ${esc(String(loc.last.error || ''))}`
+      : (loc.last && loc.last.file ? `Последно: <code>${esc(loc.last.file)}</code>` : 'Ще се направи с дневното копие.');
+    secondBox += `<div class="note" style="margin-top:8px" id="localCopyNote">
+      <b>Копие и на този компютър.</b> Базата е обща, затова дневното копие се пази и на диска на този компютър
+      (последните 14 дни): <code>${esc(loc.folder || '')}</code>. ${lastLoc}</div>`;
+  }
   if (state === 'encrypted') {
     /* Одит v2.4.24: тук се показваше САМО зеленото „копията се криптират“. Но
        включването на защитата криптира само днешното копие — вчерашните остават в
@@ -776,6 +792,7 @@ async function loadAvEditors() {
   box.innerHTML = Object.entries(cats).map(([key, label]) => `
     <div class="field" style="margin-top:10px"><label for="av_${key}">${esc(label)}</label>
       <textarea id="av_${key}" rows="${Math.max(3, (opts[key] || []).length + 1)}" spellcheck="false"
+        data-before="${esc(JSON.stringify(opts[key] || []))}"
         style="font-family:var(--mono);font-size:12.5px">${esc((opts[key] || [])
           .map(o => o.value + (o.opac_label ? ' | ' + o.opac_label : '')).join('\n'))}</textarea>
       <div class="toolbar" style="margin-top:6px">
@@ -896,8 +913,12 @@ async function saveAv(category) {
     const [value, opac_label] = line.split('|').map(x => (x || '').trim());
     return { value, opac_label };
   }).filter(v => v.value);
-  const n = await call(window.api.av.save({ category, values }), null);
+  /* Т. 6 (v2.4.96): списъкът, какъвто е бил при отварянето — виж av:save. */
+  let before;
+  try { before = JSON.parse(el.dataset.before || 'null') || undefined; } catch (e) { before = undefined; }
+  const n = await call(window.api.av.save({ category, values, before }), null);
   if (n == null) return;
+  el.dataset.before = JSON.stringify(values.map(v => ({ value: v.value, opac_label: v.opac_label || null })));
   toast('Списъкът е записан (' + pl(n, 'стойност', 'стойности') + '). Менютата го ползват веднага.', 'ok');
   markSaved();
 }
@@ -1266,6 +1287,7 @@ const RESTORE_WARN = 'Възстановяването ще замени тек�
   'е с друга парола или без парола. Продължавате ли?';
 const RESTORE_OPTS = { kind: 'danger', title: 'Възстановяване от резервно копие', okLabel: 'Възстанови' };
 async function restoreBackupFromList(path) {
+  if (!await netConfirmOthers('Възстановяването от копие')) return;   // т. 5 (v2.4.96)
   if (!await askConfirm(RESTORE_WARN, RESTORE_OPTS)) return;
   const res = await window.api.backup.restoreFromList({ path });
   if (!res.ok) return toast(res.error, 'err');
@@ -1283,12 +1305,79 @@ async function runFullExport() {
 }
 window.runFullExport = runFullExport;
 async function restoreBackupBrowse() {
+  if (!await netConfirmOthers('Възстановяването от копие')) return;   // т. 5 (v2.4.96)
   if (!await askConfirm('Ще изберете файл с резервно копие (.db или .invbak) от компютъра/USB/мрежов диск. ' + RESTORE_WARN, RESTORE_OPTS)) return;
   const res = await window.api.backup.restoreBrowse();
   if (!res.ok) return toast(res.error, 'err');
   if (res.data && res.data.needsPassword) askBackupPassword(res.data.path, false);
 }
 window.restoreBackupBrowse = restoreBackupBrowse;
+/* ---------------- Работа в мрежа: свързани компютри, проверка, публикуване (v2.4.96) ----------------
+   т. 4 — „Провери мрежовата папка“; т. 5 — кои компютри са свързани в момента;
+   т. 8 — кой компютър пише и публикува онлайн каталога автоматично. */
+async function loadNetBox() {
+  const box = $('#netBox');
+  const api = window.api;   // едно и също през цялата функция
+  if (!box || !api.net) return;
+  const st = await call(api.net.status());
+  if (!st) { box.textContent = ''; return; }
+  if (st.isNetwork !== true) {
+    box.innerHTML = '<div class="hint">Базата е на този компютър — с нея не работят други компютри.</div>';
+    return;
+  }
+  const s = await call(api.settings.get());
+  const pub = s && s.catalog_publisher ? String(s.catalog_publisher) : '';
+  const pubHere = !!pub && pub.toLowerCase() === String(st.host).toLowerCase();
+  const others = st.others || [];
+  const rows = others.map(o => `<tr><td>${esc(o.host)}</td><td>${esc(o.user || '—')}</td>
+      <td class="num">${esc(o.version ? 'v' + o.version : '—')}</td>
+      <td>${o.op ? esc(o.op.text) + ' от ' + esc(netClock(o.op.since)) : 'работи'}</td></tr>`).join('');
+  box.innerHTML = `
+    <h4 style="margin:0 0 6px">Свързани компютри</h4>
+    <div class="hint" style="margin-bottom:6px">Този компютър: <b>${esc(st.host)}</b>.
+      ${others.length ? 'С общата база в момента работят и:' : 'Друг компютър в момента не е свързан.'}</div>
+    ${others.length ? `<div class="wrap"><table class="ledger"><thead><tr><th>Компютър</th><th>Служител</th><th>Версия</th><th>Сега</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>` : ''}
+    <h4 style="margin:14px 0 6px">Онлайн каталогът</h4>
+    <div class="hint">Записва се и се публикува автоматично от: <b>${pub ? esc(pub) + (pubHere ? ' (този компютър)' : '') : 'всеки компютър'}</b>.
+      Бутоните в „Онлайн каталог“ работят от всеки компютър.</div>
+    <div class="toolbar" style="margin-top:6px">
+      ${pubHere ? '' : '<button type="button" class="btn" onclick="netSetPublisher(true)">Само от този компютър</button>'}
+      ${pub ? '<button type="button" class="btn" onclick="netSetPublisher(false)">От всеки компютър</button>' : ''}
+    </div>
+    <h4 style="margin:14px 0 6px">Проверка на мрежовата папка</h4>
+    <div class="hint">Проверява дали папката е облачна (OneDrive, Google Drive, Dropbox — не става за обща база),
+      колко бързо се пише и чете и дали заключването на файл работи. Отнема няколко секунди и не пипа базата.</div>
+    <div class="toolbar" style="margin-top:6px"><button type="button" class="btn pri" onclick="netCheckFolder()">Провери мрежовата папка</button></div>
+    <div id="netCheckRes"></div>`;
+}
+async function netSetPublisher(here) {
+  const r = await call(window.api.net.setPublisher({ here }), here
+    ? 'Онлайн каталогът ще се публикува автоматично само от този компютър.'
+    : 'Онлайн каталогът ще се публикува автоматично от всеки компютър.');
+  if (r === null && here) return;
+  await loadNetBox();
+}
+window.netSetPublisher = netSetPublisher;
+async function netCheckFolder() {
+  const out = $('#netCheckRes');
+  if (!out) return;
+  out.innerHTML = '<div class="hint" style="margin-top:8px">Проверява се…</div>';
+  const r = await call(window.api.net.checkFolder());
+  if (!r) { out.innerHTML = ''; return; }
+  const ok = !r.problems.length;
+  const lines = [
+    r.writeMs != null ? 'Запис на 1 МБ: ' + r.writeMs + ' ms, четене: ' + r.readMs + ' ms.' : '',
+    r.lockOk === true ? 'Заключването на файл в папката работи.' : '',
+    r.versionMismatch && r.versionMismatch.length ? 'Компютри с друга версия на InvLib: ' + r.versionMismatch.join(', ') + ' — обновете ги.' : ''
+  ].filter(Boolean);
+  out.innerHTML = `<div class="note${ok ? '' : ' w'}" style="margin-top:8px">
+    <b>${ok ? 'Папката става за обща база.' : 'Папката има проблеми:'}</b>
+    ${r.problems.map(p => `<div style="margin-top:4px">• ${esc(p)}</div>`).join('')}
+    ${r.notes.map(p => `<div style="margin-top:4px">${esc(p)}</div>`).join('')}
+    ${lines.map(p => `<div class="hint">${esc(p)}</div>`).join('')}</div>`;
+}
+window.netCheckFolder = netCheckFolder;
 async function chooseDbLocation() {
   if (!await askConfirm('Програмата ще копира текущата база данни в новата папка и ще се рестартира. Продължавате ли?', { kind: 'warn', title: 'Място на базата данни', okLabel: 'Продължи' })) return;
   const res = await window.api.dbLocation.choose();
@@ -1416,6 +1505,7 @@ async function resetAllRun() {
      само носи избора; при липсваща отметка (по-стар екран) обработчикът приема
      „не е нова библиотека“ и самоличността остава. */
   const newLibrary = !!($('#rsNewLib') && $('#rsNewLib').checked);
+  if (!await netConfirmOthers('Изтриването на всички данни')) return;   // т. 5 (v2.4.96)
   const res = await window.api.reset.wipe({ word: d.word, newLibrary });
   if (!res.ok) return toast(res.error, 'err');
   closeModal();
@@ -1589,8 +1679,12 @@ async function loadNoticePlaceholders() {
 }
 async function saveNotices() {
   const d = formData('#noticesF');
-  await call(window.api.settings.updateNotices(d), 'Шаблоните са записани.');
+  if (await call(window.api.settings.updateNotices(d), 'Шаблоните са записани.') === null) return;
   await loadSettingsCache();
+  // Новият отпечатък — вторият запис от същата форма не бива да се отказва като „чужда промяна“.
+  const fresh = await call(window.api.settings.get());
+  const rev = /** @type {HTMLInputElement | null} */ (document.querySelector('#noticesF [name=_rev]'));
+  if (fresh && rev) rev.value = fresh._rev_notices || '';
 }
 window.saveNotices = saveNotices;
 async function resetNoticeTemplates() {

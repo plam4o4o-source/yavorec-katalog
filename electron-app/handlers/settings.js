@@ -14,6 +14,7 @@
 /** @param {any} ipcMain @param {HandlerDeps} deps */
 module.exports = function registerSettingsHandlers(ipcMain, deps) {
   const { getDb, run, logAudit, dialog, getMainWindow, fs, path } = deps;
+  const { rowFingerprint, assertUnchanged } = require('../security-utils');
 
   /* Тайните не отиват към екранния слой (v2.4.92): ключът за качване към моста,
      солта и проверителят на защитата на личните данни. Екранът не ги ползва —
@@ -22,7 +23,12 @@ module.exports = function registerSettingsHandlers(ipcMain, deps) {
   const SECRET_SETTINGS = ['online_upload_key', 'pdp_salt', 'pdp_verifier'];
   ipcMain.handle('settings:get', /** @returns {IpcReply<'settings:get'>} */ () => run(() => {
     const row = getDb().prepare('SELECT * FROM settings WHERE id = 1').get();
-    if (row) for (const k of SECRET_SETTINGS) delete row[k];
+    if (row) {
+      /* Отпечатъците за защитата от презаписване (v2.4.96, т. 6) — виж settings:update. */
+      row._rev = rowFingerprint(row, REV_FIELDS);
+      row._rev_notices = rowFingerprint(row, NOTICE_FIELDS);
+      for (const k of SECRET_SETTINGS) delete row[k];
+    }
     return row;
   }));
   /* Числовите настройки минават през нормализиране (одит v2.4.24). Формата праща
@@ -99,6 +105,21 @@ module.exports = function registerSettingsHandlers(ipcMain, deps) {
     lost_fallback_amount: 'Обезщетение за документ без цена'
   };
   const UPDATE_FIELDS = Object.keys(SETTING_LABELS);
+  /* ЗАЩИТА ОТ ПРЕЗАПИСВАНЕ НА ЧУЖДА ПРОМЯНА (v2.4.96, т. 6).
+     (а) КАКВО СТАВАШЕ ДОТУК. При обща база двама отварят „Настройки“; единият
+         сменя срока за заемане и записва, другият сменя телефона на библиотеката
+         и записва — и тихо връща стария срок, защото формата му праща ВСИЧКИ
+         полета такива, каквито ги е видял. По-лошо: „Следващ инвентарен номер“
+         се записваше от отворената форма — компютър, оставил „Настройки“
+         отворени от сутринта, връщаше брояча назад след всичко, вписано
+         междувременно от другия.
+     (б) ЗАЩО ТАКА. Същото правило като при книгите и читателите (assertUnchanged):
+         отпечатък на полетата при отварянето; различен при записа — отказ с
+         обяснение. Броячът на инвентарните номера НЕ влиза в отпечатъка, защото
+         се мени при всяко вписване — вместо това: ако човекът не го е пипал
+         (_next_inv_open съвпада с полето), се пази текущата стойност в базата. */
+  const REV_FIELDS = UPDATE_FIELDS.filter(f => f !== 'next_inv_number');
+  const NOTICE_FIELDS = ['notice_subject', 'notice_body', 'notice_sms'];
 
   ipcMain.handle('settings:update', /** @param {unknown} e @param {IpcArg<'settings:update'>} s0 @returns {IpcReply<'settings:update'>} */ (e, s0) =>
     run(() => {
@@ -120,6 +141,11 @@ module.exports = function registerSettingsHandlers(ipcMain, deps) {
       }
       const db = getDb();
       const before = db.prepare('SELECT * FROM settings WHERE id = 1').get() || {};
+      assertUnchanged(before, s0 && s0._rev, REV_FIELDS, 'Настройките са променени');
+      if (s0 && s0._next_inv_open !== undefined
+        && String(s.next_inv_number ?? '') === String(s0._next_inv_open ?? '').trim()) {
+        s.next_inv_number = before.next_inv_number;   // непипнат — остава броячът от базата
+      }
       db.prepare(`
         UPDATE settings SET org=@org, lib_name=@lib_name, place=@place, bulstat=@bulstat, reg_no=@reg_no,
           director=@director, director_role=@director_role, librarian=@librarian, cat_url=@cat_url,
@@ -165,6 +191,8 @@ module.exports = function registerSettingsHandlers(ipcMain, deps) {
   ipcMain.handle('settings:updateNotices', /** @param {unknown} e @param {IpcArg<'settings:updateNotices'>} o @returns {IpcReply<'settings:updateNotices'>} */ (e, o) =>
     run(() => {
       o = o || {};
+      // Т. 6 (v2.4.96): шаблоните — със същата защита като основната форма.
+      if (o._rev) assertUnchanged(getDb().prepare('SELECT * FROM settings WHERE id = 1').get() || {}, o._rev, NOTICE_FIELDS, 'Шаблоните са променени');
       getDb().prepare('UPDATE settings SET notice_subject=?, notice_body=?, notice_sms=? WHERE id=1')
         .run(o.notice_subject || null, o.notice_body || null, o.notice_sms || null);
       logAudit('Редакция на шаблони', 'шаблоните за напомняния са обновени');

@@ -32,7 +32,7 @@ const SCRIPT_ORDER = [
   'mzs.js', 'dnevnik.js', 'stats.js', 'reports.js', 'catalog.js',
   'barcode-labels.js', 'logo-org.js', 'audit.js', 'settings.js',
   'analytics.js', 'persons.js', 'chronicle.js', 'links.js', 'av.js',
-  'data-import.js', 'mobile.js', 'bootstrap.js'
+  'data-import.js', 'mobile.js', 'network.js', 'bootstrap.js'
 ];
 
 // Проверка, че index.html наистина зарежда точно този списък, в този ред —

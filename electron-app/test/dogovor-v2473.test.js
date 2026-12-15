@@ -91,7 +91,10 @@ test('настройки: обработчикът отказва текст в 
     assert.equal(row.d, 1000, '„1 000“ е хиляда, не 1');
     assert.equal(row.l, 14, '„14.0“ от числовото поле е 14');
   } finally {
-    assert.equal((await h.api.settings.update(base)).ok, true);
+    /* v2.4.96 (т. 6): base носи отпечатъка ОТПРЕДИ записа по-горе — връщането е
+       нов запис със свеж отпечатък, иначе защитата от презаписване го отказва. */
+    const fresh = (await h.api.settings.get()).data;
+    assert.equal((await h.api.settings.update(Object.assign({}, base, { _rev: fresh._rev }))).ok, true);
   }
 });
 

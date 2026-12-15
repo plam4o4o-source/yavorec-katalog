@@ -1059,7 +1059,11 @@ const FILE_DIALOG_CANCELLED = 'Отказано от потребителя.';
     @param {string | null} [okMsg]   null — без съобщение за успех
     @returns {Promise<T | null>} */
 async function call(promise, okMsg) {
-  const res = await promise;
+  /* „Изчаква се базата данни…“ след 2,5 s (v2.4.96, т. 9) — само при обща база; виж views/network.js. */
+  const wait = typeof window.netWaitStart === 'function' ? window.netWaitStart() : null;
+  let res;
+  try { res = await promise; }
+  finally { if (wait != null && typeof window.netWaitEnd === 'function') window.netWaitEnd(wait); }
   if (!res.ok) { if (res.error !== FILE_DIALOG_CANCELLED) toast(res.error || 'Възникна грешка.', 'err'); return null; }
   if (okMsg) { toast(okMsg, 'ok'); markSaved(); }
   return res.data;

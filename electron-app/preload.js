@@ -47,6 +47,17 @@ contextBridge.exposeInMainWorld('api', {
     updateNotices: invoke('settings:updateNotices'),
     noticeDefaults: invoke('settings:noticeDefaults')
   },
+  /* Работа в локална мрежа (v2.4.96) — handlers/network.js. */
+  net: {
+    status: invoke('net:status'),
+    checkFolder: invoke('net:checkFolder'),
+    setPublisher: invoke('net:setPublisher'),
+    openInstallerDir: invoke('net:openInstallerDir'),
+    relaunch: invoke('net:relaunch'),
+    onStatus: (cb) => ipcRenderer.on('net:status', (e, data) => cb(data)),
+    onExternalChange: (cb) => ipcRenderer.on('db:externalChange', (e, data) => cb(data)),
+    onSchemaNewer: (cb) => ipcRenderer.on('db:schemaNewer', (e, data) => cb(data))
+  },
   dbLocation: {
     get: invoke('dbLocation:get'),
     choose: invoke('dbLocation:choose'),

@@ -28,7 +28,9 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
        компютър, не на общата база: USB диск или мрежов дял е различен за всяко
        работно място); currentSchemaVersion — за проверката „не е ли копието от
        по-нова версия на програмата“ преди възстановяване. */
-    readConfig, updateConfig, currentSchemaVersion
+    readConfig, updateConfig, currentSchemaVersion,
+    /* defaultDbDir/dbIsNetwork — v2.4.96, т. 1 (виж mirrorToLocal). */
+    defaultDbDir, dbIsNetwork
   } = deps;
   const { isEncryptedBackup, encryptBackupFile, decryptBackupBuffer } = require('../backup-crypto');
   const pii = require('../pii-crypto');
@@ -134,6 +136,78 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
       notifyAutoBackup('err', 'Резервното копие не можа да бъде записано във втората папка ('
         + folder + '). Копието до базата е направено. Проверете дали дискът е включен.');
       return null;
+    }
+  }
+
+  /* ЛОКАЛНО КОПИЕ НА ВСЕКИ КОМПЮТЪР ПРИ ОБЩА БАЗА (v2.4.96, т. 1).
+     (а) КАКВО СТАВАШЕ ДОТУК. При обща база копията отиват в backups/ до самата
+         база — тоест на СЪЩИЯ мрежов диск. Повреда на този диск (или на
+         компютъра, който споделя папката) отнася базата и всичките копия заедно.
+         Втора папка съществува, но само ако някой я е настроил; почти никой не я
+         настройва.
+     (б) ЗАЩО ТАКА. Всеки компютър, свързан с общата база, пази на СВОЯ диск
+         (до локалната база по подразбиране, в „backups-obshta-baza“) копие на
+         дневното копие — и когато сам го е направил, и когато друг компютър го
+         е направил преди него (тогава той само го сваля). Два компютъра в
+         библиотеката = три места с копие за деня.
+     (в) ЗАЩО ТОЧНО ТАКА. Пази се дневното копие такова, каквото е (криптирано
+         остава криптирано — некриптираният близнак се маха, както във втората
+         папка), и последните LOCAL_KEEP дни. Провалът не спира нищо и не
+         пречи на общото копие — казва се в картата и в дневника. */
+  const LOCAL_KEEP = 14;
+  let lastLocalCopy = null;
+  function localBackupsDir() {
+    if (typeof defaultDbDir !== 'function') return '';
+    try { return path.join(defaultDbDir(), 'backups-obshta-baza'); } catch (e) { return ''; }
+  }
+  function sharedDb() {
+    try { return typeof dbIsNetwork === 'function' && !!dbIsNetwork(); } catch (e) { return false; }
+  }
+  function mirrorToLocal(srcPath) {
+    if (!sharedDb() || !srcPath) return null;
+    const folder = localBackupsDir();
+    if (!folder) return null;
+    const at = new Date().toISOString();
+    try {
+      fs.mkdirSync(folder, { recursive: true });
+      const dest = path.join(folder, path.basename(srcPath));
+      const staged = stagingPath(dest);
+      try {
+        fs.copyFileSync(srcPath, staged);
+        fs.renameSync(staged, dest);
+      } finally {
+        try { if (fs.existsSync(staged)) fs.unlinkSync(staged); } catch (e) { /* остава; следващият път */ }
+      }
+      if (dest.endsWith('.invbak')) {
+        const twin = dest.slice(0, -'.invbak'.length) + '.db';
+        try { if (fs.existsSync(twin)) fs.unlinkSync(twin); } catch (e) { /* остава */ }
+      }
+      // Пазят се последните LOCAL_KEEP дневни копия (по име — датата е в него).
+      const daily = fs.readdirSync(folder).filter(f => /^auto-\d{4}-\d{2}-\d{2}\.(db|invbak)$/.test(f)).sort();
+      const days = [...new Set(daily.map(f => f.slice(5, 15)))];
+      const drop = new Set(days.slice(0, Math.max(0, days.length - LOCAL_KEEP)));
+      for (const f of daily) if (drop.has(f.slice(5, 15))) { try { fs.unlinkSync(path.join(folder, f)); } catch (e) { /* зает */ } }
+      lastLocalCopy = { ok: true, at, folder, file: dest, error: null };
+      return dest;
+    } catch (err) {
+      lastLocalCopy = { ok: false, at, folder, file: null, error: err.message };
+      try {
+        logAudit('Резервно копие', 'ВНИМАНИЕ: дневното копие на общата база НЕ можа да бъде запазено и на този компютър ('
+          + folder + '): ' + err.message + '. Копието в общата папка е налице.');
+      } catch (e) { /* одитът не бива да проваля копието */ }
+      return null;
+    }
+  }
+  /** Днешното дневно копие на общата база е направено (от този или от друг компютър), а тук го няма — сваля се. */
+  function ensureLocalCopyOfToday(plainDest, encDest) {
+    if (!sharedDb()) return;
+    const folder = localBackupsDir();
+    if (!folder) return;
+    for (const src of [encDest, plainDest]) {
+      if (!fs.existsSync(src)) continue;
+      if (fs.existsSync(path.join(folder, path.basename(src)))) return;
+      mirrorToLocal(src);
+      return;
     }
   }
 
@@ -733,7 +807,11 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
     const { date: today, plainDest, encDest } = todayPaths();
     markSessionStart();
     try {
-      if (fs.existsSync(plainDest) || fs.existsSync(encDest)) return;
+      if (fs.existsSync(plainDest) || fs.existsSync(encDest)) {
+        /* Друг компютър вече е направил копието за деня — тук само се пази и локално (т. 1). */
+        ensureLocalCopyOfToday(plainDest, encDest);
+        return;
+      }
       const password = autoBackupPassword();
       if (password) {
         /* Провалено криптиране не бива да остави деня БЕЗ копие: вписва се,
@@ -748,6 +826,7 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
             + ' (с паролата за защита на личните данни)');
           console.log('Автоматично резервно копие:', encDest, '(криптирано)');
           mirrorToSecondFolder(encDest);
+          mirrorToLocal(encDest);
           markBackedUp();
           return;
         } catch (err) {
@@ -770,6 +849,7 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
         + 'в „Настройки“ и я дръжте отключена, за да се криптират и дневните копия.');
       console.log('Автоматично резервно копие:', plainDest, '(некриптирано)');
       mirrorToSecondFolder(plainDest);
+      mirrorToLocal(plainDest);
       markBackedUp();
     } catch (err) {
       /* ДОТУК ТОЗИ КЛОН БЕШЕ САМО console.error — а през него минава провалът на
@@ -1149,6 +1229,7 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
     // с криптираното, иначе точно там (често USB, който се разнася) остава
     // единственият пълен регистър с лични данни в чист текст.
     mirrorToSecondFolder(encDest);
+    mirrorToLocal(encDest); // и локалното копие при обща база (т. 1) — същата причина
     markBackedUp(); // С17 — снимката е от живата база, след реда в следата
     /* Съобщението назовава и междинните (А10): дотук зеленото „Днешното резервно
        копие беше прекриптирано“ се четеше като „всичко за днес е наред“, докато
@@ -1516,6 +1597,8 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
         last: lastSecondCopy,
         canConfigure: typeof updateConfig === 'function'
       };
+      /* Локалното копие при обща база (т. 1) — само когато базата е обща. */
+      const local = sharedDb() ? { folder: localBackupsDir(), last: lastLocalCopy } : null;
 
       /* plainDailyCount и plainRestoreCount се смятат по-горе: едно число е
          по-разбираемо от общото „копията не са криптирани“ и не е поредното
@@ -1540,7 +1623,8 @@ module.exports = function registerBackupHandlers(ipcMain, deps) {
         stale,
         lastAttempt: lastAutoAttempt,
         keepPolicy: { dailyDays: AUTO_BACKUP_KEEP_DAYS, weeklyDays: AUTO_BACKUP_WEEKLY_DAYS, monthlyDays: AUTO_BACKUP_MONTHLY_DAYS },
-        second
+        second,
+        local
       };
     })
   );

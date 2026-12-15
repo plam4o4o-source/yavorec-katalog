@@ -357,6 +357,8 @@ interface AcqInput {
   doc_no?: string | null; doc_date?: IsoDate | null; total_count?: number | string | null;
   sum?: number | string | null; donor_address?: string | null; note?: string | null;
   committee1?: string | null; committee2?: string | null; committee3?: string | null;
+  /** v2.4.96: отпечатъкът от acquisitions:get — защита от презаписване. */
+  _rev?: string;
 }
 
 /** Ред от periodicals (p.*) — картон на периодично издание. */
@@ -367,6 +369,8 @@ interface PeriodicalInput {
   department?: string | null; note?: string | null;
   /** Липсващ (undefined) при редакция значи „не пипай“; празен — „български“. */
   language?: string | null;
+  /** v2.4.96: отпечатъкът от periodicals:get — защита от презаписване. */
+  _rev?: string;
 }
 /** Ред от periodical_issues (i.*) — постъпил брой в кардекса. */
 interface PeriodicalIssueRow extends DbPeriodicalIssues {}
@@ -567,6 +571,8 @@ interface SettingsUpdateInput {
   suspend_per_day: number | string | null; suspend_max: number | string | null;
   remind2_days: number | string | null; remind3_days: number | string | null; anonymize_years: number | string | null;
   lost_price_multiplier: number | string | null; lost_fallback_amount: number | string | null;
+  /** v2.4.96: отпечатъкът при отварянето и броячът, какъвто е бил — виж settings:update. */
+  _rev?: string; _next_inv_open?: string | number | null;
 }
 /** Формулярът за формат на етикетите (settings:updateLabelFormat) — всичко по желание, липсващото/нечисловото пада към подразбиращото. */
 interface SettingsLabelFormatInput {
@@ -612,6 +618,8 @@ interface BackupAutoStatus {
   lastAttempt: BackupAutoAttempt | null;
   keepPolicy: { dailyDays: number; weeklyDays: number; monthlyDays: number };
   second: BackupSecondFolderState;
+  /** Локалното копие на ТОЗИ компютър при обща база (v2.4.96); null при локална база. */
+  local: { folder: string; last: { ok: boolean; at: string; folder: string; file: string | null; error: string | null } | null } | null;
 }
 
 /** Ред от audit_log (SELECT *). `diff` е JSON [{field, before, after}] или NULL. */
@@ -640,6 +648,18 @@ interface DashboardFull {
   };
 }
 
+/** Друг компютър, свързан с общата база (network-presence.js). */
+interface NetWorkstation { id: string; host: string; user: string; version: string; seen: string; op: { text: string; since: string } | null }
+/** Състоянието на връзката с общата база (net:status и събитието 'net:status'). */
+interface NetStatus {
+  isNetwork: boolean; state: 'local' | 'ok' | 'down'; since: string | null; others: NetWorkstation[];
+  ioError: boolean; schemaNewer: boolean; host: string; busy: { text: string; since: string } | null;
+}
+/** Резултатът от „Провери мрежовата папка“ (net:checkFolder). */
+interface NetFolderCheck {
+  folder: string; cloud: string | null; writeMs: number | null; readMs: number | null; lockOk: boolean | null;
+  problems: string[]; notes: string[]; isNetwork: boolean; others: NetWorkstation[]; host: string; versionMismatch: string[];
+}
 /** Мястото на базата (dbLocation:get). */
 interface DbLocationInfo { folder: string; isDefault: boolean; isPackaged: boolean }
 
@@ -1500,7 +1520,7 @@ interface IpcContract {
   'acquisitions:get': {
     args: [Id];
     /** fund_qty — ОТЧЕТНАТА бройка (COALESCE(inventory.quantity, 1)), отделна от quantity на BOOK_SELECT. */
-    result: (AcqColumns & { items: Array<BookSelectRow & { fund_qty: number }> }) | null;
+    result: (AcqColumns & { _rev: string; items: Array<BookSelectRow & { fund_qty: number }> }) | null;
   };
   /** Годината по подразбиране е текущата. */
   'acquisitions:nextNo': { args: [(string | number)?]; result: number };
@@ -1519,6 +1539,7 @@ interface IpcContract {
     /** year: „ГГГГ“, „—“ (броеве без дата) или „всички“; без него — текущата/последната година с броеве. */
     args: [Id, { year?: string | number }?];
     result: (PeriodicalColumns & {
+      _rev: string;
       issue_years: Array<{ year: string; n: number }>; issue_year: string; issue_total: number;
       issues: PeriodicalIssueRow[]; volumes: PeriodicalVolumeRow[];
     }) | null;
@@ -1620,7 +1641,9 @@ interface IpcContract {
   'av:options': { args: []; result: Record<AvCategory, AvOption[]> };
   /** Замества целия списък на категорията; празните редове отпадат. Отговорът е броят записани стойности. */
   'av:save': {
-    args: [{ category: AvCategory; values: Array<{ value: string; opac_label?: string | null }> }];
+    /** before — списъкът, какъвто е бил при отварянето (v2.4.96); различен в базата → отказ. */
+    args: [{ category: AvCategory; values: Array<{ value: string; opac_label?: string | null }>;
+      before?: Array<{ value: string; opac_label?: string | null }> }];
     result: number;
   };
 
@@ -1691,6 +1714,12 @@ interface IpcContract {
 
   /* ---- Място на базата (handlers/db-location.js) ---- */
   /** Рестартира програмата; `data` (новата папка) практически не стига до екрана. */
+  /* ---- Работа в локална мрежа (handlers/network.js, v2.4.96) ---- */
+  'net:status': { args: []; result: NetStatus };
+  'net:checkFolder': { args: []; result: NetFolderCheck };
+  'net:setPublisher': { args: [{ here: boolean }]; result: string | null };
+  'net:openInstallerDir': { args: []; result: string };
+  'net:relaunch': { args: []; result: boolean };
   'dbLocation:choose': { args: []; result: string };
   'dbLocation:get': { args: []; result: DbLocationInfo };
   'dbLocation:resetDefault': { args: []; result: void };
@@ -1746,7 +1775,8 @@ interface IpcContract {
   /** Системен диалог; `data` е data URI на логото. */
   'settings:chooseLogo': { args: []; result: string };
   'settings:clearLogo': { args: []; result: void };
-  'settings:get': { args: []; result: SettingsRow };
+  /** _rev/_rev_notices — отпечатъци за защитата от презаписване (v2.4.96); не са колони. */
+  'settings:get': { args: []; result: SettingsRow & { _rev?: string; _rev_notices?: string } };
   'settings:noticeDefaults': {
     args: [];
     /** placeholders — двойки [ключ, обяснение]. */
@@ -1756,7 +1786,7 @@ interface IpcContract {
   'settings:updateLabelFormat': { args: [SettingsLabelFormatInput?]; result: { clamped: SettingsLabelClamp[] } };
   /** Празно = текстът по подразбиране (записва се NULL). */
   'settings:updateNotices': {
-    args: [{ notice_subject?: string | null; notice_body?: string | null; notice_sms?: string | null }?];
+    args: [{ notice_subject?: string | null; notice_body?: string | null; notice_sms?: string | null; _rev?: string }?];
     result: void;
   };
   /** Истинност → 1/0. */

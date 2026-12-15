@@ -626,6 +626,7 @@ interface DbSettings {
   theme: string | null;
   scan_sound: number | null;
   catalog_folder: string | null;
+  catalog_publisher: string | null;
   sru_endpoint: string | null;
   suspend_per_day: number | null;
   suspend_max: number | null;
