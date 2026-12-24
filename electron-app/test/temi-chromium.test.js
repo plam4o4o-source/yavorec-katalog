@@ -110,6 +110,10 @@ test('Chromium: новите теми — контраст навсякъде, �
       .run(E.addDays(T, -400), String(Number(T.slice(0, 4)) - 15) + '-01-15', E.addDays(T, -300));
     insR.run('Дете Бездатово', 'Ч-0012', 'дете до 14 г.', 'активен', E.addDays(T, -60), '0888 100012');
     for (let i = 1; i <= 40; i++) { const out = E.addDays(T, -(i * 4)); insL.run(1 + i % 10, 1 + (i * 7) % 55, out, E.addDays(out, 30), i % 5 ? E.addDays(out, 9) : null); }
+    /* Днес е почивен ден — бележката „·затв.“ върху маркирания днешен ред в
+       Дневника се мери ВИНАГИ, не само когато тестът се падне на празник
+       (така беше открита: CI на 24 декември, 1,02:1 в тема 8). */
+    db.prepare('INSERT OR IGNORE INTO calendar_closed (date, reason) VALUES (?, ?)').run(T, 'проба');
   })();
   db.close();
 
