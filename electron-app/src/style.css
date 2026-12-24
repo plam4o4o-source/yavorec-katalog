@@ -608,6 +608,9 @@ table.ledger.ibTable td:nth-child(4){min-width:150px}
 }
 .dnvTable td.calc{background:var(--paper3); font-weight:600; font-family:var(--mono); padding:8px 10px}
 .dnvTable tr.dnvToday td.dnvDay{background:var(--brass); color:#fff}
+/* Бележката „·затв.“ върху маркирания днешен ден: сивото на .hint се губеше в
+   цветния фон, когато днес е почивен ден („Модерна светла“ — 1,02:1). */
+.dnvTable tr.dnvToday td.dnvDay .hint{color:inherit}
 .dnvTable tr.dnvTotal{font-weight:600; background:var(--paper3)}
 .dnvTable tr.dnvTotal td{padding:9px 10px; border-top:2px solid var(--rule2)}
 .dnvTable tr.dnvTotal.ytd td{border-top:1px solid var(--rule)}
