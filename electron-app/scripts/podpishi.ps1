@@ -239,7 +239,8 @@ function Invoke-Signing {
       Start-Sleep -Seconds 10
     }
     $files = @(Get-ChildItem $dir -Recurse -File)
-    if (-not $files.Count -or $files.Count -gt 40) { Fail ('Неочакван брой файлове: {0}' -f $files.Count) }
+    # Приставките са около 53: пакетът на NSIS носи всеки вариант (x86, amd64, ansi).
+    if (-not $files.Count -or $files.Count -gt 100) { Fail ('Неочакван брой файлове: {0}' -f $files.Count) }
     foreach ($f in $files) {
       # Името носи началото на SHA-256 на файла (scripts/sign-hook.js, stageName).
       if ($f.Name -notmatch '^(?:([0-9a-f]{16})__)?[A-Za-z0-9._-]+\.(exe|dll|node)$') { Fail ('Неочакван файл: {0}' -f $f.Name) }
