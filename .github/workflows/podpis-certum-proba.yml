@@ -1,0 +1,87 @@
+name: Проба на подписа с Certum (самоиздаден сертификат)
+
+# Целият път на podpisano-izdanie.yml, без ключа на Certum: едната машина
+# сглобява и чака подпис, другата е „компютърът на автора“ — пуска истинския
+# scripts/podpishi.ps1 под Windows PowerShell 5.1, със самоиздаден сертификат.
+# Не се публикува нищо; временната чернова се изтрива.
+#
+# Отделен файл е, защото иска право за запис (за черновата), каквото заявка от
+# чуждо копие на хранилището няма.
+
+on:
+  pull_request:
+    paths:
+      - 'electron-app/package-lock.json'
+      - 'electron-app/scripts/signing-config.js'
+      - 'electron-app/scripts/builder-config.js'
+      - 'electron-app/scripts/nsis-signing-prep.js'
+      - 'electron-app/scripts/verify-signatures.js'
+      - 'electron-app/scripts/verify-release-signatures.ps1'
+      - 'electron-app/scripts/sign-hook.js'
+      - 'electron-app/scripts/signpath-stage.js'
+      - 'electron-app/scripts/certum-stage.js'
+      - 'electron-app/scripts/certum-krag.ps1'
+      - 'electron-app/scripts/podpishi.ps1'
+      - 'electron-app/build/installer.nsh'
+      - '.github/workflows/podpisano-izdanie.yml'
+      - '.github/workflows/podpis-certum-proba.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  sglobyavane:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/podpisano-izdanie.yml
+    with:
+      proba: true
+
+  kompyutar:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Самоиздаден сертификат (вместо Certum)
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=InvLib Certum Proba' -KeyLength 3072 `
+            -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(2)
+          $cer = Join-Path $env:RUNNER_TEMP 'proba.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          Add-Content -Path $env:GITHUB_ENV -Value "PROBA_THUMB=$($cert.Thumbprint)" -Encoding ascii
+          Add-Content -Path $env:GITHUB_ENV -Value "PROBA_CER=$cer" -Encoding ascii
+
+      - name: Настройката на компютъра
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File electron-app\scripts\podpishi.ps1 -Nastroyka -Proba $env:PROBA_THUMB
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA\InvLib-podpis\podpishi.ps1")) { exit 1 }
+
+      - name: Дава сертификата на сглобяващата машина
+        run: |
+          $tag = "podpis-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $ErrorActionPreference = 'Continue'
+          for ($i = 0; $i -lt 90; $i++) {
+            $list = (gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=30") -join "`n" | ConvertFrom-Json
+            if ($list | Where-Object { $_.tag_name -eq $tag }) {
+              gh release upload $tag $env:PROBA_CER --repo $env:GITHUB_REPOSITORY --clobber
+              exit $LASTEXITCODE
+            }
+            Start-Sleep -Seconds 10
+          }
+          exit 1
+
+      - name: Подписва трите кръга
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\InvLib-podpis\podpishi.ps1" -RunId $env:GITHUB_RUN_ID -Proba $env:PROBA_THUMB
+          exit $LASTEXITCODE

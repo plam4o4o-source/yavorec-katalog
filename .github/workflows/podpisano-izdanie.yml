@@ -1,0 +1,271 @@
+name: Подписано издание (Certum)
+
+# ИЗДАНИЕ, ПОДПИСАНО С КЛЮЧА НА CERTUM.
+#
+# Ключът е в облака SimplySign и се отключва с код от телефона на автора, през
+# SimplySign Desktop на неговия компютър — GitHub няма достъп до него. Затова
+# сглобяването става тук, а подписът — там: на три кръга неподписаните файлове
+# се качват като артефакт, scripts/podpishi.ps1 („InvLib podpis“ на компютъра
+# на автора) ги подписва и ги връща, а тук се проверява, че върнатото е точно
+# сглобеното плюс валиден подпис от нашия сертификат.
+#
+# Не се ползва собствен runner на компютъра на автора: хранилището е публично и
+# при пропуск в настройките чужд pull request би могъл да изпълни код там.
+#
+# Редът е друг от този в release-electron.yml: изданието се създава НАКРАЯ, след
+# като всеки файл е проверен. Докато се чака подпис (или ако не дойде), в
+# страницата с изданията няма нищо ново и автоматичното обновяване не вижда
+# празно „последно“ издание.
+#
+#   Actions → „Подписано издание (Certum)“ → Run workflow (на main)
+#     publikuvai = не  → проба: подписаният инсталатор е артефакт на изпълнението
+#     publikuvai = да  → издание
+# При грешка се пуска НОВО изпълнение.
+#
+# workflow_call се ползва само от podpis-certum-proba.yml: целият път, със
+# самоиздаден сертификат. Оттам публикуване не може да стане.
+
+run-name: "InvLib: ${{ inputs.publikuvai && 'ИЗДАНИЕ за публикуване' || 'проба на подписа (не се публикува)' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      publikuvai:
+        description: 'Да се публикува като издание (без отметка — само проба)'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      proba:
+        description: 'Проба със самоиздаден сертификат'
+        type: boolean
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: podpisano-izdanie-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  izdanie:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publikuvai && !inputs.proba }}
+      PROBA: ${{ inputs.proba || false }}
+    defaults:
+      run:
+        working-directory: electron-app
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Версия, сертификат и описание
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = "v$version"
+          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          "PODPIS_THUMB=$(node scripts/certum-stage.js thumbprint)" >> $env:GITHUB_ENV
+          "SIGN_HOOK_DIR=$(Join-Path $env:RUNNER_TEMP 'podpis-stage')" >> $env:GITHUB_ENV
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          "RELEASE_NOTES_FILE=$notes" >> $env:GITHUB_ENV
+          $lines = Get-Content CHANGELOG.md -Encoding utf8
+          $section = @(); $in = $false
+          foreach ($l in $lines) {
+            if ($l -match '^## ') { if ($in) { break }; $in = $l -match "^## $([regex]::Escape($tag))(\s|$)"; continue }
+            if ($in) { $section += $l }
+          }
+          Set-Content -Path $notes -Value (($section -join "`n").Trim()) -Encoding utf8
+          Write-Host "Версия $version, публикуване: $env:PUBLISH"
+          if ($env:PUBLISH -ne 'true') { exit 0 }
+          # Проверките преди публикуване са ТУК, преди някой да подписва напразно.
+          if ($env:GITHUB_REF -ne 'refs/heads/main') { Write-Host '::error::Издание се пуска само от main.'; exit 1 }
+          if (-not $section) { Write-Host "::error::Няма раздел за $tag в CHANGELOG.md."; exit 1 }
+          $all = (gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100") -join "`n" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (@($all | Where-Object { $_.tag_name -eq $tag -and -not $_.draft }).Count) {
+            Write-Host "::error::$tag вече е издадена. Вдигнете версията."; exit 1
+          }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Приставките на инсталатора (подготовка)
+        run: |
+          $nsis = Join-Path $env:RUNNER_TEMP 'nsis-signed'
+          node scripts/nsis-signing-prep.js $nsis
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/signpath-stage.js plugins-collect (Join-Path $nsis 'prep.json') $env:SIGN_HOOK_DIR
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # Черновата е само кутия за връщане на подписаните файлове: не се вижда
+      # публично, не създава таг и се изтрива накрая.
+      - name: Временна чернова за подписаните файлове
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $body = @{ tag_name = "podpis-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"; name = 'Временно: файлове за подпис (изтрива се само)'; draft = $true } | ConvertTo-Json -Compress
+          $r = $body | gh api -X POST "repos/$env:GITHUB_REPOSITORY/releases" --input -
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "PODPIS_RELEASE_ID=$(($r | ConvertFrom-Json).id)" >> $env:GITHUB_ENV
+
+      # Само в пробата: доверие на самоиздадения сертификат на тази машина.
+      - name: Самоиздаденият сертификат на пробата
+        if: env.PROBA == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:PUBLISH -eq 'true') { Write-Host '::error::Проба не се публикува.'; exit 1 }
+          $cer = Join-Path $env:RUNNER_TEMP 'proba.cer'
+          node scripts/certum-stage.js wait $env:PODPIS_RELEASE_ID proba.cer $cer 1200
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $c = Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\Root
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          "PODPIS_THUMB=$($c.Thumbprint)" >> $env:GITHUB_ENV
+
+      - name: Кръг 1 — дава приставките за подпис
+        uses: actions/upload-artifact@v7
+        with:
+          name: za-podpis-${{ github.run_attempt }}-1
+          path: ${{ runner.temp }}/podpis-stage/plugins/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Кръг 1 — чака подписаните приставки
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/certum-krag.ps1 -Krag 1 -Unsigned "$env:SIGN_HOOK_DIR\plugins" -Signed "$env:SIGN_HOOK_DIR\plugins-signed"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/signpath-stage.js plugins-apply (Join-Path $env:RUNNER_TEMP 'nsis-signed\prep.json') $env:SIGN_HOOK_DIR
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Първо сглобяване (събира файловете за подпис)
+        run: |
+          $env:SIGN_HOOK_MODE = 'collect'
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Remove-Item -Recurse -Force dist
+
+      - name: Кръг 2 — дава файловете на програмата за подпис
+        uses: actions/upload-artifact@v7
+        with:
+          name: za-podpis-${{ github.run_attempt }}-2
+          path: ${{ runner.temp }}/podpis-stage/unsigned/
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Кръг 2 — чака подписаните файлове
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/certum-krag.ps1 -Krag 2 -Unsigned "$env:SIGN_HOOK_DIR\unsigned" -Signed "$env:SIGN_HOOK_DIR\signed"
+
+      - name: Второ сглобяване (подписаните файлове на мястото си)
+        run: |
+          $env:SIGN_HOOK_MODE = 'apply'
+          npx electron-builder --win nsis --x64 --config scripts/builder-config.js --publish never
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Кръг 3 — дава инсталатора за подпис
+        uses: actions/upload-artifact@v7
+        with:
+          name: za-podpis-${{ github.run_attempt }}-3
+          path: ${{ runner.temp }}/podpis-stage/installer/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - name: Кръг 3 — чака подписания инсталатор
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/certum-krag.ps1 -Krag 3 -Unsigned "$env:SIGN_HOOK_DIR\installer" -Signed "$env:SIGN_HOOK_DIR\installer-signed"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node scripts/signpath-stage.js finalize dist "$env:SIGN_HOOK_DIR\installer-signed"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Всеки изпълним файл трябва да е подписан
+        run: ./scripts/verify-release-signatures.ps1 -Dist dist -NotesFile $env:RELEASE_NOTES_FILE -Thumbprint $env:PODPIS_THUMB -Require
+
+      - name: latest.yml описва подписания инсталатор; контролни суми
+        run: |
+          node -e "const fs=require('fs'),c=require('crypto'),y=require('js-yaml');const d=y.load(fs.readFileSync('dist/latest.yml','utf8'));const f=d.files[0];const b=fs.readFileSync('dist/'+f.url);const h=c.createHash('sha512').update(b).digest('base64');if(h!==f.sha512||b.length!==f.size||d.sha512!==h){console.error('latest.yml не съвпада с инсталатора');process.exit(1)}console.log('latest.yml: '+f.url+' '+f.size+' байта, SHA-512 съвпада')"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $out = Join-Path $env:RUNNER_TEMP 'izdanie'
+          New-Item $out -ItemType Directory -Force | Out-Null
+          $setup = "InvLib-Setup-$env:RELEASE_VERSION.exe"
+          foreach ($n in $setup, "$setup.blockmap", 'latest.yml') { Copy-Item (Join-Path dist $n) $out }
+          $sums = foreach ($f in Get-ChildItem $out -File) { "$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())  $($f.Name)" }
+          $sums | Out-File (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          $sums
+
+      - name: Пробният инсталатор (не е издание)
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: invlib-proben-${{ env.RELEASE_VERSION }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/izdanie/
+          retention-days: 7
+          compression-level: 0
+
+      # Изданието се сглобява като чернова и става публично наведнъж, с четирите
+      # си файла — никой не вижда издание без latest.yml.
+      - name: Публикува изданието
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:RELEASE_TAG
+          $all = (gh api "repos/$repo/releases?per_page=100") -join "`n" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($r in @($all | Where-Object { $_.tag_name -eq $tag })) {
+            if (-not $r.draft) { Write-Host "::error::$tag вече е издадена."; exit 1 }
+            gh api -X DELETE "repos/$repo/releases/$($r.id)"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          $body = @{ tag_name = $tag; target_commitish = $env:GITHUB_SHA; name = $env:RELEASE_VERSION; draft = $true
+                     body = (Get-Content $env:RELEASE_NOTES_FILE -Raw -Encoding utf8) } | ConvertTo-Json -Compress
+          $new = $body | gh api -X POST "repos/$repo/releases" --input - | ConvertFrom-Json
+          if (-not $new.id) { exit 1 }
+          $files = @(Get-ChildItem (Join-Path $env:RUNNER_TEMP 'izdanie') -File)
+          gh release upload $tag ($files | ForEach-Object FullName) --clobber --repo $repo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $assets = @((gh api "repos/$repo/releases/$($new.id)" | ConvertFrom-Json).assets | Where-Object { $_.state -eq 'uploaded' })
+          if ($assets.Count -ne 4) { Write-Host "::error::Качени са $($assets.Count) от 4 файла — изданието остава чернова."; exit 1 }
+          foreach ($f in $files) {
+            if (-not ($assets | Where-Object { $_.name -eq $f.Name -and $_.size -eq $f.Length })) { Write-Host "::error::Файлът $($f.Name) не е качен цял."; exit 1 }
+          }
+          # „422 … must have a valid tag“ е временна грешка на GitHub (v1.24.0).
+          for ($i = 1; $i -le 4; $i++) {
+            $done = gh api -X PATCH "repos/$repo/releases/$($new.id)" -F draft=false -f make_latest=true
+            if ($LASTEXITCODE -eq 0) { Write-Host "Издадена е $tag — $(($done | ConvertFrom-Json).html_url)"; exit 0 }
+            Start-Sleep -Seconds (15 * $i)
+          }
+          exit 1
+
+      - name: Изтрива временната чернова
+        if: always() && env.PODPIS_RELEASE_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/releases/$env:PODPIS_RELEASE_ID"
+
+      # Както в release-electron.yml: без secret само се отбелязва.
+      - name: Съобщава на invlib.com за новото издание
+        if: success() && env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          DISPATCH_TOKEN: ${{ secrets.SITE_INVENTAR_DISPATCH_TOKEN }}
+        run: |
+          if (-not $env:DISPATCH_TOKEN) { Write-Host '::notice::SITE_INVENTAR_DISPATCH_TOKEN не е зададен — invlib.com ще се обнови по графика си.'; exit 0 }
+          $body = @{ event_type = 'app-released'; client_payload = @{ tag = $env:RELEASE_TAG } } | ConvertTo-Json -Compress
+          Invoke-RestMethod -Method Post -Uri 'https://api.github.com/repos/plam4o4o-source/site-inventar/dispatches' -Body $body -ContentType 'application/json' `
+            -Headers @{ Authorization = "Bearer $env:DISPATCH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
