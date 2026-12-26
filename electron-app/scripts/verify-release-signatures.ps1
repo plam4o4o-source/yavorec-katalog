@@ -9,12 +9,14 @@
 
   -Dist       папката с готовия инсталатор (dist)
   -NotesFile  описанието на изданието — към него се добавя ред „Цифров подпис“
+  -Thumbprint всеки файл освен тези на Microsoft трябва да е от този сертификат
   -Require    всеки файл трябва да е валидно подписан, иначе изход 1
-  Ползва се от release-electron.yml и от пробното сглобяване podpis-proba.yml.
+  Ползва се от release-electron.yml, podpisano-izdanie.yml и пробите им.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Dist,
   [string]$NotesFile,
+  [string]$Thumbprint,
   [switch]$Require
 )
 $ErrorActionPreference = 'Stop'
@@ -38,10 +40,11 @@ $rows = foreach ($f in $files) {
   [pscustomobject]@{
     Status = "$($sig.Status)"
     Signer = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+    Thumb  = if ($sig.SignerCertificate) { $sig.SignerCertificate.Thumbprint } else { '' }
     File   = $f.FullName.Substring($x.Length + 1)
   }
 }
-$rows | Sort-Object File | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
+$rows | Sort-Object File | Format-Table Status, Signer, File -AutoSize | Out-String -Width 220 | Write-Host
 
 # Задължителните части — ако някоя липсва, проверката е минала по грешно място.
 foreach ($must in 'installer\$R0\Uninstall InvLib.exe', 'app\InvLib.exe', 'app\resources\elevate.exe',
@@ -52,7 +55,7 @@ foreach ($must in 'installer\$R0\Uninstall InvLib.exe', 'app\InvLib.exe', 'app\r
 $stray = @($rows | Where-Object { $_.File -match 'test_extension\.node$|\\better-sqlite3\\bin\\' })
 if ($stray.Count) { Write-Host "::error::В пакета има излишни модули: $(($stray | ForEach-Object File) -join ', ')"; exit 1 }
 
-$bad = @($rows | Where-Object { $_.Status -ne 'Valid' })
+$bad = @($rows | Where-Object { $_.Status -ne 'Valid' -or ($Thumbprint -and $_.Thumb -ne $Thumbprint -and $_.Signer -notmatch '^Microsoft ') })
 $pub = ($rows | Where-Object { $_.File -like 'installer\InvLib-Setup*' } | Select-Object -First 1).Signer
 # Шаблоните са в ЕДИНИЧНИ кавички и стойностите влизат с -f: PowerShell приема
 # българските „ и “ за двойни кавички и в низ с двойни кавички те го прекъсват

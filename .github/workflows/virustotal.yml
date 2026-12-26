@@ -18,7 +18,7 @@ on:
   # then finds nothing to scan and fails on "No EXE file found". Waiting for the
   # build workflow to finish means the assets are already there.
   workflow_run:
-    workflows: ["Build & publish Windows installer"]
+    workflows: ["Build & publish Windows installer", "Подписано издание (Certum)"]
     types: [completed]
 
 permissions:
@@ -27,10 +27,12 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    # A failed build has nothing worth scanning.
+    # A failed build has nothing worth scanning. A signing trial (run name
+    # contains "проба") publishes nothing, so there is nothing new to scan.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' &&
+      !contains(github.event.workflow_run.display_title, 'проба'))
 
     steps:
       # The tag is resolved ONCE and everything below refers to it: downloading
