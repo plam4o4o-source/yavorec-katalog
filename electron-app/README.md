@@ -13,9 +13,8 @@ Copyright © 2026 Пламен Христов. Лицензирана е под
 (GPL-3.0-or-later) — вижте `LICENSE` (текстът на версия 3; неофициален
 превод на български — `LICENSE.bg.md`).
 Изтеглянето става от [GitHub Releases](https://github.com/plam4o4o-source/yavorec-katalog/releases).
-Windows инсталаторът засега е **без цифров подпис** — вариантите за
-подписване (SignPath Foundation, Azure Trusted Signing, Certum) и текущото
-състояние са описани в
+От v2.5.0 Windows инсталаторът и всеки файл в него са **с цифров подпис**
+(Certum, издател „Open Source Developer Plamen Hristov“) — подробностите са в
 [`README-bibliotekar.md`](README-bibliotekar.md#цифров-подпис-и-антивирусни-програми).
 
 ## Общ преглед / Overview
@@ -48,11 +47,10 @@ the recipient's option.
   text of version 3; "or later" applies per the notice below) /
   `LICENSE.bg.md` (Bulgarian, unofficial reference translation)
 - **Requirements / Изисквания:** Windows 10/11, 64-bit
-- **Code signing / Подпис на кода:** the installer is currently unsigned;
-  options and status are documented in
+- **Code signing / Подпис на кода:** since v2.5.0 the installer and every
+  executable in it are signed (Certum, "Open Source Developer Plamen Hristov"); see
   [`README-bibliotekar.md`](README-bibliotekar.md#цифров-подпис-и-антивирусни-програми)
-  / инсталаторът засега е неподписан — вариантите и състоянието са описани
-  в наръчника
+  / от v2.5.0 инсталаторът и всеки изпълним файл в него са подписани
 
 > This program is free software: you can redistribute it and/or modify it
 > under the terms of the GNU General Public License as published by the

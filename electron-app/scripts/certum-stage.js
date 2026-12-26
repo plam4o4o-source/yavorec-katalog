@@ -18,6 +18,13 @@
    както го смята и Authenticode. Подменен или повреден по пътя файл спира
    изданието. Кой е подписал проверява scripts/certum-krag.ps1.
 
+   Компютърът връща само ПОДПИСА на всеки файл (<име>.podpis, v2.5.0), не целия
+   файл: в първата проба качването на 125 + 108 MB по домашен интернет отне по
+   десетина минути. Подписаният файл се сглобява тук от собственото ни копие —
+   rebuild(). Цели подписани файлове също се приемат (скриптът отпреди v2.5.0).
+   Устройство на <име>.podpis: контролната сума (4 байта), указателят към
+   подписа (8 байта: място, дължина) и самият подпис.
+
    Употреба:
      node scripts/certum-stage.js wait <release-id> <asset> <изходен файл> [секунди]
      node scripts/certum-stage.js check <неподписани> <върнати> <подписани>
@@ -52,10 +59,36 @@ function contentDigest(d) {
   return h.digest('hex');
 }
 
+const SIG_EXT = '.podpis';
+/** Нашият файл + върнатият подпис = подписаният файл. @param {Buffer} own @param {Buffer} sig */
+function rebuild(own, sig) {
+  if (peSignature(own) === null) throw new Error('не е изпълним файл (PE)');
+  if (sig.length < 20) throw new Error('непълен подпис');
+  const opt = own.readUInt32LE(0x3c) + 24;
+  const sec = opt + (own.readUInt16LE(opt) === 0x20b ? 112 : 96) + 4 * 8;
+  const old = own.readUInt32LE(sec);
+  const body = old && own.readUInt32LE(sec + 4) ? own.subarray(0, old) : own;
+  const cert = sig.subarray(12);
+  const at = Math.ceil(body.length / 8) * 8;
+  if (sig.readUInt32LE(4) !== at || sig.readUInt32LE(8) !== cert.length) throw new Error('подписът е за друг файл');
+  const out = Buffer.concat([body, Buffer.alloc(at - body.length), cert]);
+  sig.copy(out, opt + 64, 0, 4);
+  sig.copy(out, sec, 4, 12);
+  return out;
+}
+
 /** Приема само пълен и верен комплект. @param {string} unsignedDir @param {string} returnedDir @param {string} signedDir */
 function check(unsignedDir, returnedDir, signedDir) {
   const names = fs.readdirSync(unsignedDir).sort();
   if (!names.length) throw new Error('Няма файлове за подпис в ' + unsignedDir);
+  for (const n of names) {
+    const sig = path.join(returnedDir, n + SIG_EXT);
+    if (!fs.existsSync(sig)) continue;
+    try {
+      fs.writeFileSync(path.join(returnedDir, n), rebuild(fs.readFileSync(path.join(unsignedDir, n)), fs.readFileSync(sig)));
+    } catch (e) { throw new Error(n + ': ' + /** @type {Error} */ (e).message); }
+    fs.rmSync(sig);
+  }
   const extra = fs.readdirSync(returnedDir).filter(n => !names.includes(n));
   if (extra.length) throw new Error('Върнати са непоискани файлове: ' + extra.join(', '));
   for (const n of names) {
@@ -126,4 +159,4 @@ if (require.main === module) {
   run().catch((e) => { console.error('::error::' + (e && e.message ? e.message : e)); process.exit(1); });
 }
 
-module.exports = { CERTUM, contentDigest, check, waitForAsset };
+module.exports = { CERTUM, contentDigest, rebuild, check, waitForAsset };

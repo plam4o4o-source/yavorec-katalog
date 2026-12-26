@@ -1,17 +1,19 @@
 # Code signing policy / Политика за подпис на кода
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
+Releases of InvLib from **v2.5.0** on are signed with an open-source code signing
+certificate issued by [Certum](https://www.certum.eu) (Asseco Data Systems S.A.):
 
-> **Status:** InvLib is applying to the SignPath Foundation open-source program.
-> Until the application is approved, releases are published **unsigned**, and this
-> page does not describe any release as SignPath-signed. Each release states in its
-> notes whether it is signed.
->
-> **Състояние:** InvLib кандидатства в програмата на SignPath Foundation за проекти с
-> отворен код. Докато заявката не е одобрена, изданията излизат **неподписани** и
-> никое издание не се представя като подписано от SignPath. Описанието на всяко
-> издание казва дали е подписано.
+- **Publisher shown by Windows:** Open Source Developer Plamen Hristov
+- **Issuer:** Certum Code Signing 2021 CA
+- **SHA-1 thumbprint:** `F38C93F6DFC01273A695D38B0F4FA25EA7584C3A`, valid until 2027-12-26
+
+Releases up to and including v2.4.97 are **unsigned**. Each release states in its
+notes whether it is signed.
+
+> **BG:** Изданията на InvLib от **v2.5.0** нататък са подписани със сертификат за
+> отворен код на Certum, издател „Open Source Developer Plamen Hristov“. Изданията до
+> v2.4.97 включително са **неподписани**. Описанието на всяко издание казва дали е
+> подписано.
 
 ## What is signed / Какво се подписва
 
@@ -29,16 +31,19 @@ release is signed file by file, not only the installer.
 ## Build and provenance / Сглобяване и произход
 
 - Every signed file is built by GitHub Actions on GitHub-hosted runners
-  (`.github/workflows/release-electron.yml`) from a tagged commit of this public
-  repository. No file is built or signed on a personal computer.
-- The workflow submits the build output to SignPath as a GitHub Actions artifact, so
-  SignPath verifies its origin (repository, commit, workflow run). The artifact
-  configurations are kept in `.signpath/artifact-configurations/`.
-- Every build is checked file by file after signing
-  (`electron-app/scripts/verify-release-signatures.ps1`); a release with any
-  unsigned or invalid file fails.
-- The same signing path is exercised on every change to the build with a temporary
-  self-signed certificate (`.github/workflows/podpis-proba.yml`).
+  (`.github/workflows/podpisano-izdanie.yml`) from the `main` branch of this public
+  repository. No file is built on a personal computer.
+- The private key is held in Certum's SimplySign cloud HSM and is unlocked with a
+  one-time code from the author's phone. It is never available to GitHub.
+- The build hands the unsigned files over in three rounds; the author confirms the run
+  and signs them with `electron-app/scripts/podpishi.ps1`. Only the signature of each
+  file is sent back and attached to the copy GitHub built, so a different file cannot
+  enter the release.
+- Every executable in the finished installer is checked for a valid, timestamped
+  signature (`electron-app/scripts/verify-release-signatures.ps1`) before the release is
+  published. If any file is unsigned or invalid, nothing is published.
+- The same path is exercised on every change to the build with a temporary self-signed
+  certificate (`.github/workflows/podpis-certum-proba.yml`).
 
 ## Team roles / Роли
 
@@ -48,7 +53,7 @@ release is signed file by file, not only the installer.
 | Approvers | [Plamen Hristov](https://github.com/plam4o4o-source) |
 
 Every signing request is approved manually by an approver. All team members use
-multi-factor authentication for GitHub and SignPath. External contributions are
+multi-factor authentication for GitHub and SimplySign. External contributions are
 reviewed by a committer before they are merged.
 
 ## Privacy policy / Поверителност

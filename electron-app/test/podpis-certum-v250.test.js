@@ -1,5 +1,5 @@
 'use strict';
-/* v2.4.98 — ПОДПИС С КЛЮЧА НА CERTUM ОТ КОМПЮТЪРА НА АВТОРА.
+/* v2.5.0 — ПОДПИС С КЛЮЧА НА CERTUM ОТ КОМПЮТЪРА НА АВТОРА.
    Пази: върнатият подписан файл се приема само ако е сглобеният плюс подпис;
    изданието излиза накрая и само от main; скриптът за компютъра е годен за
    Windows PowerShell 5.1 и подписва само наш процес. Целият път на истински
@@ -12,7 +12,7 @@ const path = require('path');
 
 const APP = path.join(__dirname, '..');
 const WF = path.join(APP, '..', '.github', 'workflows');
-const { CERTUM, contentDigest, check, waitForAsset } = require(path.join(APP, 'scripts', 'certum-stage.js'));
+const { CERTUM, contentDigest, rebuild, check, waitForAsset } = require(path.join(APP, 'scripts', 'certum-stage.js'));
 const read = (...p) => fs.readFileSync(path.join(...p), 'utf8');
 
 /** PE32+ с дадена дължина. */
@@ -66,6 +66,38 @@ test('върнатите файлове: приема се само пълен, 
     assert.equal(check(t.u, t.r, t.s), 2);
     assert.deepEqual(fs.readdirSync(t.s).sort(), ['a.dll', 'b.exe']);
   } finally { t.done(); }
+});
+
+/** Каквото връща podpishi.ps1: контролна сума, указател, подпис. */
+function sigOf(s) {
+  const opt = 0x80 + 24, at = s.readUInt32LE(opt + 144);
+  return Buffer.concat([s.subarray(opt + 64, opt + 68), s.subarray(opt + 144, opt + 152), s.subarray(at)]);
+}
+test('връща се само подписът: подписаният файл се сглобява от нашето копие, байт по байт', () => {
+  for (const len of [1021, 1024]) assert.deepEqual(rebuild(pe(len, 5), sigOf(sign(pe(len, 5)))), sign(pe(len, 5)));
+  assert.deepEqual(rebuild(sign(pe()), sigOf(sign(pe()))), sign(pe()), 'заварен подпис се заменя, не се трупа');
+  assert.throws(() => rebuild(pe(4096), sigOf(sign(pe(2048)))), /за друг файл/);
+  const cut = sigOf(sign(pe())); assert.throws(() => rebuild(pe(), cut.subarray(0, cut.length - 3)), /за друг файл/);
+  const t = dirs();
+  try {
+    fs.writeFileSync(path.join(t.u, 'a.dll'), pe());
+    fs.writeFileSync(path.join(t.r, 'a.dll.podpis'), sigOf(sign(pe())));
+    assert.equal(check(t.u, t.r, t.s), 1);
+    assert.deepEqual(fs.readdirSync(t.s), ['a.dll']);
+    assert.deepEqual(fs.readFileSync(path.join(t.s, 'a.dll')), sign(pe()));
+    fs.writeFileSync(path.join(t.r, 'b.dll.podpis'), sigOf(sign(pe())));
+    assert.throws(() => check(t.u, t.r, t.s), /непоискани файлове: b\.dll\.podpis/);
+  } finally { t.done(); }
+});
+
+test('неподписано издание не се пуска по погрешка: спира преди създаването на изданието', () => {
+  const y = read(WF, 'release-electron.yml');
+  const guard = y.indexOf('- name: Неподписано издание не се пуска по погрешка');
+  assert.ok(guard > 0 && guard < y.indexOf('- name: Подготвя release-а предварително'));
+  assert.match(y, /nepodpisano:[\s\S]*?default: false/);
+  assert.match(y, /\$mode -eq 'none' -and -not \$env:CERT_B64 -and \$env:ALLOW_UNSIGNED -ne 'true'/);
+  const pkg = require(path.join(APP, 'package.json'));
+  assert.equal(pkg.build.win.signtoolOptions.publisherName, CERTUM.publisher, 'издателят е точно както е в сертификата');
 });
 
 test('чакането: непълно качен файл и временна грешка се изчакват, изтрита чернова и изтекъл срок спират', async () => {

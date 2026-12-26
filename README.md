@@ -96,9 +96,9 @@ v2.4.85 в отделния клон `katalog` (един commit, подменя�
 [`docs/narachnik-za-bibliotekarya.pdf`](docs/narachnik-za-bibliotekarya.pdf),
 а описание на всеки раздел — в
 [`electron-app/README-bibliotekar.md`](electron-app/README-bibliotekar.md).
-Инсталаторът засега е без цифров подпис — ако Windows SmartScreen или
-антивирусна програма предупреди, вижте
-[какво означава това и какво се прави](electron-app/README-bibliotekar.md#цифров-подпис-и-антивирусни-програми).
+От v2.5.0 инсталаторът и всеки файл в него са с цифров подпис — издател
+„Open Source Developer Plamen Hristov“. Ако Windows SmartScreen или антивирусна
+програма все пак предупреди, вижте [какво означава това и какво се прави](electron-app/README-bibliotekar.md#цифров-подпис-и-антивирусни-програми).
 
 ### Изисквания
 
@@ -163,9 +163,9 @@ GitHub Security Advisories (частен доклад), не публичен is
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by
-[SignPath Foundation](https://signpath.org) — **кандидатства се**; дотогава изданията
-са неподписани. Какво се подписва, как се сглобява, кой одобрява и какви данни
+От v2.5.0 изданията са подписани със сертификат за отворен код на
+[Certum](https://www.certum.eu) — издател „Open Source Developer Plamen Hristov“.
+По-старите издания са неподписани. Какво се подписва, как се сглобява, кой одобрява и какви данни
 изпраща програмата: [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
 
 ## Лиценз
@@ -195,12 +195,6 @@ Free code signing provided by [SignPath.io](https://signpath.io), certificate by
 
 ## Пътна карта (Roadmap)
 
-- **Цифров подпис на всеки изпълним файл** — нужен е заради Smart App Control в
-  Windows 11 и премахва предупрежденията на SmartScreen и антивирусните програми;
-  сглобяването вече е подготвено за SignPath Foundation (повторна кандидатура, виж
-  [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md)); проучени са SignPath Foundation
-  (повторна кандидатура при натрупана публична видимост), Azure Trusted
-  Signing и Certum Open Source ([подробности](electron-app/README-bibliotekar.md#цифров-подпис-и-антивирусни-програми))
 - **Обратна връзка от още библиотеки** — програмата е универсална по
   замисъл; целта е да бъде изпробвана и от други читалищни/общински/училищни
   библиотеки и развивана по реалните им нужди
