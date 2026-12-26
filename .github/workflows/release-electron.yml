@@ -5,12 +5,22 @@ name: Build & publish Windows installer
 # инсталатора на истинска Windows машина (GitHub-hosted runner — не е нужен
 # wine) и публикува GitHub Release с трите файла (.exe, .exe.blockmap,
 # latest.yml), които electron-updater очаква за автоматичното обновяване.
+#
+# ОТ v2.5.0 ИЗДАНИЯТА СА ПОДПИСАНИ и минават през podpisano-izdanie.yml (ключът
+# на Certum, от компютъра на автора). Този процес остава за подпис през Azure
+# или SignPath, ако някога бъдат настроени, и за авария: без настроен подпис
+# спира веднага, освен ако при пускането е отметнато „nepodpisano“.
 
 on:
   push:
     tags:
       - 'v*.*.*'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      nepodpisano:
+        description: 'Издава НЕПОДПИСАНО (само при авария — подписаните издания са в „Подписано издание (Certum)“)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -27,6 +37,27 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+
+      # Преди всичко друго: по-долу изданието се създава, преди да е сглобено.
+      - name: Неподписано издание не се пуска по погрешка
+        shell: pwsh
+        env:
+          ALLOW_UNSIGNED: ${{ inputs.nepodpisano || false }}
+          CERT_B64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          ARTIFACT_SIGNING_PUBLISHER: ${{ vars.ARTIFACT_SIGNING_PUBLISHER }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+        run: |
+          $mode = node -e "process.stdout.write(require('./scripts/signing-config').signingMode(process.env))"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if ($mode -eq 'none' -and -not $env:CERT_B64 -and $env:ALLOW_UNSIGNED -ne 'true') {
+            Write-Host '::error::Изданията от v2.5.0 са подписани: Actions → „Подписано издание (Certum)“. Нищо не е публикувано.'
+            exit 1
+          }
 
       - name: Install dependencies
         run: npm ci

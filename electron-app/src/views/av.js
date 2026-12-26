@@ -68,13 +68,14 @@ async function avCopyDirs() {
 window.avCopyDirs = avCopyDirs;
 function avHelp() {
   modal('Антивирусната блокира програмата — какво да направя?', `
-    <div class="note" style="margin-top:0"><b>Причината:</b> инсталаторът още няма закупен цифров
-    подпис, а Windows преценява файловете по издателя им. Файл без подпис се третира като непознат
-    и антивирусните го спират „за всеки случай“. Кодът на програмата е публичен и може да бъде
+    <div class="note" style="margin-top:0"><b>Причината:</b> Windows и антивирусните преценяват
+    файловете и по това колко хора вече ги ползват. От v2.5.0 програмата е с цифров подпис (издател
+    „Open Source Developer Plamen Hristov“), но всяко ново издание е нов файл и понякога го спират
+    „за всеки случай“. Кодът на програмата е публичен и може да бъде
     проверен от всекиго в GitHub хранилището.</div>
     <ol class="steps">
       <li><b>При инсталиране</b> — ако SmartScreen покаже „Windows protected your PC“:
-          натиснете „More info“ → „Run anyway“. Ако сваленият файл бъде изтрит: при Defender —
+          натиснете „More info“, проверете издателя и изберете „Run anyway“. Ако сваленият файл бъде изтрит: при Defender —
           Windows Security → „Protection history“ → „Restore“; при AVG — „Меню“ → „Карантина“ →
           „Възстановяване и добавяне на изключение“.</li>
       <li><b>Windows Defender</b> — бутонът „Скрипт за Defender…“ прави готов скрипт, който се
@@ -85,8 +86,6 @@ function avHelp() {
           за Defender на <span style="font-family:var(--mono);font-size:12px">microsoft.com/wdsi/filesubmission</span>,
           за AVG на <span style="font-family:var(--mono);font-size:12px">avg.com/false-positive-file-form</span>.
           Обработва се за няколко дни и след това блокирането спира при всички, не само при вас.</li>
-      <li><b>Окончателно</b> — сертификат за подпис на код (виж README, раздел „Цифров подпис“).
-          След него предупрежденията изчезват навсякъде.</li>
     </ol>`,
     `<button class="btn pri" onclick="closeModal()">Разбрах</button>`);
 }

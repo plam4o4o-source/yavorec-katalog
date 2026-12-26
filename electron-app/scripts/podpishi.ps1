@@ -95,6 +95,33 @@ function Invoke-Sign([string[]]$Files) {
   }
 }
 
+# Само подписът на файла (GitHub има самия файл): контролната сума, указателят
+# към подписа и подписът — както го чете rebuild() в scripts/certum-stage.js.
+function Save-Signature([string]$File, [string]$Target) {
+  $in = [IO.File]::OpenRead($File)
+  try {
+    $r = New-Object IO.BinaryReader($in)
+    $in.Position = 0x3c
+    $opt = $r.ReadUInt32() + 24
+    $in.Position = $opt
+    $dirs = if ($r.ReadUInt16() -eq 0x20b) { 112 } else { 96 }
+    $in.Position = $opt + 64
+    $sum = $r.ReadBytes(4)
+    $in.Position = $opt + $dirs + 32
+    $at = $r.ReadUInt32()
+    $size = $r.ReadUInt32()
+    if (-not $at -or -not $size -or ($at + $size) -ne $in.Length) { Fail ('{0}: подписът не е в края на файла' -f (Split-Path $File -Leaf)) }
+    $in.Position = $at
+    $sig = $r.ReadBytes($size)
+    $out = [IO.File]::Create($Target)
+    try {
+      $w = New-Object IO.BinaryWriter($out)
+      $w.Write([byte[]]$sum); $w.Write([uint32]$at); $w.Write([uint32]$size); $w.Write([byte[]]$sig)
+      $w.Flush()
+    } finally { $out.Dispose() }
+  } finally { $in.Dispose() }
+}
+
 function New-WorkDir([string]$Name) {
   $d = Join-Path $Home2 $Name
   if (Test-Path $d) { Remove-Item -Recurse -Force $d }
@@ -251,14 +278,16 @@ function Invoke-Signing {
 
     $zip = Join-Path $Home2 "podpis-$krag.zip"
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Compress-Archive -Path (Join-Path $dir '*') -DestinationPath $zip -CompressionLevel Fastest
+    $back = New-WorkDir "podpisi-$krag"
+    foreach ($f in $files) { Save-Signature $f.FullName (Join-Path $back ($f.Name + '.podpis')) }
+    Compress-Archive -Path (Join-Path $back '*') -DestinationPath $zip
     for ($i = 1; $i -le 4; $i++) {
       Invoke-Native $script:Gh @('release', 'upload', $tag, $zip, '--repo', $Repo, '--clobber') | Out-Host
       if ($LASTEXITCODE -eq 0) { break }
       if ($i -eq 4) { Fail 'Подписаните файлове не се качиха.' }
       Start-Sleep -Seconds (5 * $i)
     }
-    Remove-Item -Recurse -Force $dir
+    Remove-Item -Recurse -Force $dir, $back
     Remove-Item -Force $zip
     Write-Host ('  Подписани и върнати: {0}' -f $files.Count) -ForegroundColor Green
   }

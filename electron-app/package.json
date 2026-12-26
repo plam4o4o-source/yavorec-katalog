@@ -1,6 +1,6 @@
 {
   "name": "inventar-desktop",
-  "version": "2.4.97",
+  "version": "2.5.0",
   "description": "Библиотечна система „InvLib“ — Windows десктоп приложение (Electron + SQLite)",
   "main": "main.js",
   "author": {
@@ -113,7 +113,7 @@
         "vulkan-1.dll"
       ],
       "signtoolOptions": {
-        "publisherName": "Plamen Boyanov Hristov",
+        "publisherName": "Open Source Developer Plamen Hristov",
         "signingHashAlgorithms": [
           "sha256"
         ],

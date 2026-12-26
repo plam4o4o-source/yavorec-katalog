@@ -342,16 +342,19 @@ test('конфигурациите на артефакти за SignPath са в
   assert.match(inst, /<pe-file path="InvLib-Setup-\*\.exe">\s*<authenticode-sign \/>/);
 });
 
-test('Code signing policy: точният текст, ролите и поверителността — на началната страница и в изданията', () => {
+/* От v2.5.0 подписва Certum. Текстът „Free code signing provided by SignPath“ би
+   бил неверен — остава само в пътя на SignPath в release-electron.yml. */
+test('Code signing policy: издателят, ролите и поверителността — и връзка от началната страница', () => {
   const pol = read(ROOT, 'CODE_SIGNING_POLICY.md');
-  const attribution = 'Free code signing provided by [SignPath.io](https://signpath.io), certificate by\n[SignPath Foundation](https://signpath.org).';
-  assert.ok(pol.includes(attribution), 'точният текст, който SignPath Foundation изисква');
+  const { CERTUM } = require(path.join(APP, 'scripts', 'certum-stage.js'));
+  for (const v of [CERTUM.publisher, CERTUM.thumbprint, CERTUM.validTo]) assert.ok(pol.includes(v), v);
+  assert.doesNotMatch(pol, /SignPath/);
   assert.match(pol, /Committers and reviewers/);
   assert.match(pol, /Approvers/);
   assert.match(pol, /## Privacy policy/);
   assert.match(pol, /invlib\.com/);
   assert.match(pol, /"installReporting": false/);
-  assert.match(pol, /releases are published \*\*unsigned\*\*/, 'докато няма одобрение, никое издание не се представя като подписано');
+  assert.match(pol, /up to and including v2\.4\.97 are \*\*unsigned\*\*/, 'старите издания не се представят като подписани');
   const readme = read(ROOT, 'README.md');
   assert.match(readme, /## Code signing policy/);
   assert.match(readme, /CODE_SIGNING_POLICY\.md/);

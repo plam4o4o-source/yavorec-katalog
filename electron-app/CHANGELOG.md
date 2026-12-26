@@ -2,7 +2,7 @@
 
 Всяко издание по-долу съответства на git таг `vX.Y.Z`. Текстът тук се
 показва автоматично в описанието на съответното GitHub Release
-(`.github/workflows/release-electron.yml`). По-старите версии (преди
+(`.github/workflows/podpisano-izdanie.yml`). По-старите версии (преди
 v1.13.7) не са описани тук в детайли — вижте историята на commit-ите в
 GitHub за пълни подробности.
 
@@ -10,6 +10,48 @@ Each entry below corresponds to a git tag `vX.Y.Z`. This text is copied
 automatically into the matching GitHub Release description. Versions before
 v1.13.7 are not documented here in detail — see the GitHub commit history
 for full detail.
+
+## v2.5.0
+
+**BG:** **Първото издание с цифров подпис.** Инсталаторът, деинсталаторът, `InvLib.exe`, модулът на
+базата и всеки друг изпълним файл в пакета са подписани със сертификат за отворен код на Certum —
+издател **„Open Source Developer Plamen Hristov“**. Изданията до v2.4.97 са неподписани; номерът
+2.5.0 отделя едните от другите.
+
+- **Smart App Control в Windows 11** спира файлове без подпис („Smart App Control blocked an app that
+  may be unsafe“). В това издание такива няма. Ако при вас Windows вече спира InvLib, програмата не
+  може да се обнови сама: изтеглете този инсталатор и го пуснете — **данните остават**.
+- **SmartScreen** може още да пита при ново издание, докато го опознае: „More info“ → проверете
+  издателя → „Run anyway“. Ако пише „Unknown publisher“, файлът не е истинският.
+- **Как се проверява:** десен бутон върху файла → „Свойства“ → „Цифрови подписи“.
+- GitHub сглобява програмата, ключът стои в облака на Certum и авторът потвърждава всяко подписване.
+  Изданието се публикува чак след проверка на всеки файл; неподписано не може да излезе по погрешка.
+
+**Дневник:** бележката „·затв.“ на днешния ред, когато библиотеката днес е затворена, беше почти
+невидима в изгледа „Модерна светла“. Вече се чете.
+
+Базата не се променя. Съобщенията на програмата, наръчникът (1.1 и 14.1) и страницата за подписа
+(`CODE_SIGNING_POLICY.md`) са обновени.
+
+**Проверено:** `npm run test:all` — и 8-те проверки минават: **2 732 теста в UTC и 2 732 в Europe/Sofia, 0 неуспешни, 1 пропуснат** (преди: 2 723). Целият път на подписа е минат на истински Windows — със самоиздаден сертификат при всяка промяна и веднъж с истинския ключ: и 21-те изпълними файла с валиден подпис. Не е проверено на компютър с включен Smart App Control.
+
+**EN:** **The first digitally signed release.** The installer, the uninstaller, `InvLib.exe`, the
+database module and every other executable in the package are signed with a Certum open-source code
+signing certificate — publisher **"Open Source Developer Plamen Hristov"**. Releases up to v2.4.97 are
+unsigned; the number 2.5.0 marks the change.
+
+- **Smart App Control (Windows 11)** blocks unsigned files; this release has none. If Windows already
+  blocks InvLib on your computer it cannot update itself: download this installer and run it — **your
+  data stays**.
+- **SmartScreen** may still ask about a new release: "More info" → check the publisher → "Run anyway".
+  If it says "Unknown publisher", the file is not genuine.
+- GitHub builds the program, the key stays in Certum's cloud and the author confirms every signing. A
+  release is published only after every file has been verified.
+
+**Diary:** the "·затв." note on today's row, on a day the library is closed, was almost invisible in
+the light "Modern" theme; it is readable now. The database is unchanged.
+
+**Tested:** `npm run test:all` — all 8 checks pass: **2,732 tests in UTC and 2,732 in Europe/Sofia, 0 failed, 1 skipped** (before: 2,723). The full signing path was run on real Windows, once with the real key: all 21 executables carry a valid signature. Not verified on a computer with Smart App Control turned on.
 
 ## v2.4.97
 
